@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 
 export default function App() {
@@ -7,16 +8,28 @@ export default function App() {
     fetch("/health")
       .then(async (r) => {
         const text = await r.text();
-        if (!r.ok) throw new Error("HTTP " + r.status + ": " + text);
+
+        if (!r.ok) {
+          throw new Error("HTTP " + r.status + ": " + text);
+        }
+
         const d = JSON.parse(text);
         setMsg("Backend says: " + (d.status ?? text));
       })
-      .catch((e) => setMsg("Backend not reachable: " + String(e)));
+      .catch((e) => {
+        setMsg("Backend not reachable: " + String(e));
+      });
   }, []);
 
   return (
-    <h1 className="p-8 text-2xl font-bold text-blue-700">
-      BidWise AI — {msg}
-    </h1>
+    <main className="min-h-screen bg-white p-8">
+      <h1 className="text-3xl font-bold text-blue-700">
+        TenderLens
+      </h1>
+
+      <p className="mt-4 text-lg text-gray-700">
+        {msg}
+      </p>
+    </main>
   );
 }
