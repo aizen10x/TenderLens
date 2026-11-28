@@ -3,13 +3,15 @@ import type { AnalysisResult } from './types';
 import UploadPage from './pages/UploadPage';
 import ComparisonPage from './pages/ComparisonPage';
 import RecommendationPage from './pages/RecommendationPage';
+import ReviewPage from './pages/ReviewPage';
 
-type Page = 'upload' | 'comparison' | 'recommendation';
+type Page = 'upload' | 'comparison' | 'recommendation' | 'review';
 
 const tabs: { id: Page; label: string }[] = [
   { id: 'upload', label: '1. Upload' },
   { id: 'comparison', label: '2. Comparison' },
   { id: 'recommendation', label: '3. Recommendation' },
+  { id: 'review', label: '4. Review and approve' },
 ];
 
 export default function App() {
@@ -53,6 +55,7 @@ export default function App() {
       )}
       {page === 'comparison' && result && <ComparisonPage result={result} />}
       {page === 'recommendation' && result && <RecommendationPage result={result} />}
+          {page === 'review' && result && <ReviewPage result={result} />}
     </div>
   );
 }
