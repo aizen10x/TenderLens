@@ -1,35 +1,93 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useState } from 'react';
+import type { AnalysisResult } from './types';
+import UploadPage from './pages/UploadPage';
+import ComparisonPage from './pages/ComparisonPage';
+import RecommendationPage from './pages/RecommendationPage';
+import ReviewPage from './pages/ReviewPage';
+
+type Page = 'upload' | 'comparison' | 'recommendation' | 'review';
+
+const tabs: { id: Page; label: string }[] = [
+  { id: 'upload', label: '1. Upload' },
+  { id: 'comparison', label: '2. Comparison' },
+  { id: 'recommendation', label: '3. Recommendation' },
+  { id: 'review', label: '4. Review and approve' },
+];
 
 export default function App() {
-  const [msg, setMsg] = useState("Checking backend...");
+  const [page, setPage] = useState<Page>('upload');
+  const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [health, setHealth] = useState('checking...');
 
   useEffect(() => {
-    fetch("/health")
-      .then(async (r) => {
-        const text = await r.text();
+    fetch('/health')
+      .then(async (response) => {
+        const text = await response.text();
 
-        if (!r.ok) {
-          throw new Error("HTTP " + r.status + ": " + text);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${text}`);
         }
 
-        const d = JSON.parse(text);
-        setMsg("Backend says: " + (d.status ?? text));
+        const data = JSON.parse(text);
+        setHealth(String(data.status ?? 'connected'));
       })
-      .catch((e) => {
-        setMsg("Backend not reachable: " + String(e));
+      .catch(() => {
+        setHealth('not reachable');
       });
   }, []);
 
   return (
-    <main className="min-h-screen bg-white p-8">
-      <h1 className="text-3xl font-bold text-blue-700">
+    <div className="mx-auto max-w-5xl p-6">
+      <h1 className="text-2xl font-bold text-blue-700">
         TenderLens
       </h1>
 
-      <p className="mt-4 text-lg text-gray-700">
-        {msg}
+      <p className="mb-1 text-sm text-gray-600">
+        Do not just compare bids. Make smarter procurement decisions.
       </p>
-    </main>
+
+      <p className="mb-4 text-xs text-gray-500">
+        Backend: {health} | Data: demo (mock)
+      </p>
+
+      <nav className="mb-6 flex gap-2">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            disabled={tab.id !== 'upload' && !result}
+            onClick={() => setPage(tab.id)}
+            className={`rounded px-3 py-1 text-sm ${
+              page === tab.id
+                ? 'bg-blue-700 text-white'
+                : 'bg-gray-200 disabled:opacity-40'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
+      {page === 'upload' && (
+        <UploadPage
+          onResult={(analysisResult) => {
+            setResult(analysisResult);
+            setPage('comparison');
+          }}
+        />
+      )}
+
+      {page === 'comparison' && result && (
+        <ComparisonPage result={result} />
+      )}
+
+      {page === 'recommendation' && result && (
+        <RecommendationPage result={result} />
+      )}
+
+      {page === 'review' && result && (
+        <ReviewPage result={result} />
+      )}
+    </div>
   );
 }
