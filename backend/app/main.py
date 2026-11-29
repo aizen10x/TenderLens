@@ -3,6 +3,7 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import re
+import math
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -47,12 +48,23 @@ app.add_middleware(
 Base.metadata.create_all(bind=engine)
 
 
-# Convert Decimal values into JSON-compatible numbers
+# Convert Python and Pandas values into JSON-compatible values
 def make_json_safe(value):
+
     if isinstance(value, Decimal):
+        if not value.is_finite():
+            return None
+
         if value == value.to_integral_value():
             return int(value)
+
         return float(value)
+
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+
+        return value
 
     if isinstance(value, dict):
         return {
@@ -61,17 +73,28 @@ def make_json_safe(value):
         }
 
     if isinstance(value, (list, tuple)):
-        return [make_json_safe(item) for item in value]
+        return [
+            make_json_safe(item)
+            for item in value
+        ]
 
     return value
 
 
 # Save uploaded files safely while preserving their filenames
 async def save_uploaded_file(upload: UploadFile, folder: Path) -> Path:
-    original_name = (upload.filename or "").replace("\\", "/").split("/")[-1]
+
+    original_name = (
+        (upload.filename or "")
+        .replace("\\", "/")
+        .split("/")[-1]
+    )
 
     if not original_name or original_name in {".", ".."}:
-        raise HTTPException(status_code=400, detail="Invalid filename.")
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid filename."
+        )
 
     safe_name = re.sub(r'[<>:"/\\|?*]', "_", original_name)
     extension = Path(safe_name).suffix.lower()
@@ -97,6 +120,7 @@ async def save_uploaded_file(upload: UploadFile, folder: Path) -> Path:
         )
 
     folder.mkdir(parents=True, exist_ok=True)
+
     destination = folder / safe_name
     destination.write_bytes(content)
 
@@ -128,6 +152,7 @@ async def analyze_bids(
     vendor_files: list[UploadFile] = File(...),
     vendor_names: list[str] | None = Form(default=None)
 ):
+
     if not vendor_files:
         raise HTTPException(
             status_code=400,
@@ -135,13 +160,17 @@ async def analyze_bids(
         )
 
     if vendor_names is not None:
+
         if len(vendor_names) != len(vendor_files):
             raise HTTPException(
                 status_code=400,
                 detail="The number of vendor_names must match the number of vendor_files."
             )
 
-        cleaned_names = [name.strip() for name in vendor_names]
+        cleaned_names = [
+            name.strip()
+            for name in vendor_names
+        ]
 
         if any(not name for name in cleaned_names):
             raise HTTPException(
@@ -154,9 +183,15 @@ async def analyze_bids(
                 status_code=400,
                 detail="Vendor names must be unique."
             )
+
     else:
+
         cleaned_names = [
-            Path((file.filename or "vendor").replace("\\", "/").split("/")[-1]).stem
+            Path(
+                (file.filename or "vendor")
+                .replace("\\", "/")
+                .split("/")[-1]
+            ).stem
             for file in vendor_files
         ]
 
@@ -167,7 +202,9 @@ async def analyze_bids(
             )
 
     try:
+
         with TemporaryDirectory(prefix="tenderlens_") as temp_dir:
+
             temp_root = Path(temp_dir)
 
             boq_path = await save_uploaded_file(
@@ -180,6 +217,7 @@ async def analyze_bids(
             for index, (vendor_file, vendor_name) in enumerate(
                 zip(vendor_files, cleaned_names)
             ):
+
                 saved_path = await save_uploaded_file(
                     vendor_file,
                     temp_root / f"vendor_{index}"
@@ -210,6 +248,7 @@ async def analyze_bids(
         )
 
     finally:
+
         await boq_file.close()
 
         for vendor_file in vendor_files:
@@ -219,9 +258,11 @@ async def analyze_bids(
 # Get all tenders
 @app.get("/tenders")
 def get_all_tenders():
+
     db = SessionLocal()
 
     try:
+
         tenders = db.query(models.Tender).all()
 
         return [
@@ -244,9 +285,11 @@ def get_all_tenders():
 # Create a new tender
 @app.post("/tenders")
 def create_tender(tender: TenderCreate):
+
     db = SessionLocal()
 
     try:
+
         new_tender = models.Tender(
             title=tender.title,
             organization=tender.organization,
