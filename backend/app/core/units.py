@@ -21,6 +21,7 @@ UNIT_ALIASES = {
     "tonne": "metric_ton",
     "tonnes": "metric_ton",
     "metric_ton": "metric_ton",
+    "metric ton": "metric_ton",
     "metric tons": "metric_ton",
 
     # Bags
