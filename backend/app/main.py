@@ -1,10 +1,16 @@
 
-from fastapi import FastAPI
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import re
+
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from backend.app.db import engine, Base, SessionLocal
 from backend.app import models
+from backend.app.core.pipeline import run_usp1
 
 
 # Request schema for creating a tender
@@ -41,6 +47,62 @@ app.add_middleware(
 Base.metadata.create_all(bind=engine)
 
 
+# Convert Decimal values into JSON-compatible numbers
+def make_json_safe(value):
+    if isinstance(value, Decimal):
+        if value == value.to_integral_value():
+            return int(value)
+        return float(value)
+
+    if isinstance(value, dict):
+        return {
+            key: make_json_safe(item)
+            for key, item in value.items()
+        }
+
+    if isinstance(value, (list, tuple)):
+        return [make_json_safe(item) for item in value]
+
+    return value
+
+
+# Save uploaded files safely while preserving their filenames
+async def save_uploaded_file(upload: UploadFile, folder: Path) -> Path:
+    original_name = (upload.filename or "").replace("\\", "/").split("/")[-1]
+
+    if not original_name or original_name in {".", ".."}:
+        raise HTTPException(status_code=400, detail="Invalid filename.")
+
+    safe_name = re.sub(r'[<>:"/\\|?*]', "_", original_name)
+    extension = Path(safe_name).suffix.lower()
+
+    if extension not in {".csv", ".xlsx", ".xls"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type: {extension or 'no extension'}. Use CSV or Excel."
+        )
+
+    content = await upload.read()
+
+    if not content:
+        raise HTTPException(
+            status_code=400,
+            detail=f"The uploaded file {safe_name} is empty."
+        )
+
+    if len(content) > 20 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail=f"{safe_name} exceeds the 20 MB file limit."
+        )
+
+    folder.mkdir(parents=True, exist_ok=True)
+    destination = folder / safe_name
+    destination.write_bytes(content)
+
+    return destination
+
+
 # Home API
 @app.get("/")
 def home():
@@ -57,6 +119,101 @@ def health_check():
         "status": "ok",
         "service": "tenderlens-backend"
     }
+
+
+# Analyze BOQ and multiple vendor quotations
+@app.post("/api/analyze")
+async def analyze_bids(
+    boq_file: UploadFile = File(...),
+    vendor_files: list[UploadFile] = File(...),
+    vendor_names: list[str] | None = Form(default=None)
+):
+    if not vendor_files:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload at least one vendor quotation file."
+        )
+
+    if vendor_names is not None:
+        if len(vendor_names) != len(vendor_files):
+            raise HTTPException(
+                status_code=400,
+                detail="The number of vendor_names must match the number of vendor_files."
+            )
+
+        cleaned_names = [name.strip() for name in vendor_names]
+
+        if any(not name for name in cleaned_names):
+            raise HTTPException(
+                status_code=400,
+                detail="Vendor names cannot be empty."
+            )
+
+        if len(set(cleaned_names)) != len(cleaned_names):
+            raise HTTPException(
+                status_code=400,
+                detail="Vendor names must be unique."
+            )
+    else:
+        cleaned_names = [
+            Path((file.filename or "vendor").replace("\\", "/").split("/")[-1]).stem
+            for file in vendor_files
+        ]
+
+        if len(set(cleaned_names)) != len(cleaned_names):
+            raise HTTPException(
+                status_code=400,
+                detail="Duplicate vendor filenames found. Please provide unique vendor_names."
+            )
+
+    try:
+        with TemporaryDirectory(prefix="tenderlens_") as temp_dir:
+            temp_root = Path(temp_dir)
+
+            boq_path = await save_uploaded_file(
+                boq_file,
+                temp_root / "boq"
+            )
+
+            vendor_paths = {}
+
+            for index, (vendor_file, vendor_name) in enumerate(
+                zip(vendor_files, cleaned_names)
+            ):
+                saved_path = await save_uploaded_file(
+                    vendor_file,
+                    temp_root / f"vendor_{index}"
+                )
+
+                vendor_paths[vendor_name] = str(saved_path)
+
+            result = run_usp1(
+                boq_file=str(boq_path),
+                vendor_files=vendor_paths
+            )
+
+            return make_json_safe(result)
+
+    except HTTPException:
+        raise
+
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unable to analyze the uploaded files: {str(exc)}"
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Analysis failed: {str(exc)}"
+        )
+
+    finally:
+        await boq_file.close()
+
+        for vendor_file in vendor_files:
+            await vendor_file.close()
 
 
 # Get all tenders
