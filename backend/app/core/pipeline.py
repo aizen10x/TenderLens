@@ -9,6 +9,7 @@ from backend.app.core.validation import (
     ValidationError,
 )
 from backend.app.core.scope_analysis import analyze_vendor_scope
+from backend.app.core.spec_analysis import analyze_vendor_specifications
 from backend.app.core.units import (
     normalize_unit,
     convert_quantity,
@@ -100,13 +101,14 @@ def run_usp1(
     vendor_files: dict[str, str | Path],
 ) -> dict[str, Any]:
     """
-    Run the complete first USP workflow.
+    Run the combined USP1 + USP2 analysis workflow.
 
     1. Load BOQ and vendor files.
     2. Analyze scope.
     3. Validate financial data.
     4. Estimate excluded or missing items using other vendors.
     5. Calculate Leveled Price.
+    6. Analyze vendor specifications.
     """
 
     boq_items = load_tabular_file(boq_file)
@@ -123,7 +125,14 @@ def run_usp1(
 
     for vendor_name, quotation_items in vendor_data.items():
 
+        # USP1: Scope analysis
         scope = analyze_vendor_scope(
+            boq_items,
+            quotation_items,
+        )
+
+        # USP2: Specification analysis
+        specification_analysis = analyze_vendor_specifications(
             boq_items,
             quotation_items,
         )
@@ -218,8 +227,7 @@ def run_usp1(
                     "source": "Unresolved",
                 })
 
-        # Any included item with invalid financial data
-        # remains unresolved instead of being treated as zero.
+        # Invalid included items remain unresolved.
         for error in validation_errors:
             adjustments.append({
                 "description": error["item"],
@@ -229,6 +237,7 @@ def run_usp1(
                 "source": "Unresolved",
             })
 
+        # USP1: Leveled Price calculation
         leveled_price = calculate_leveled_price(
             quoted_total,
             adjustments,
@@ -239,6 +248,9 @@ def run_usp1(
             "scope_analysis": scope,
             "validation_errors": validation_errors,
             "leveled_price": leveled_price,
+
+            # USP2 result
+            "specification_analysis": specification_analysis,
         }
 
     return {
