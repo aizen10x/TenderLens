@@ -2,6 +2,8 @@
 from pathlib import Path
 from decimal import Decimal
 
+import pytest
+
 from backend.app.core.pipeline import run_usp1
 
 
@@ -77,3 +79,75 @@ def test_vendor_b_specification_findings():
 
     assert concrete["classification"] == "DOWNGRADE"
     assert steel["classification"] == "MISSING_INFORMATION"
+
+
+def test_pipeline_includes_risk_adjusted_true_cost():
+    result = run_golden_pipeline()
+
+    for vendor in result["vendors"].values():
+        assert "risk_adjusted_true_cost" in vendor
+
+    vendor_b = result["vendors"]["Vendor B"]["risk_adjusted_true_cost"]
+
+    assert vendor_b["cost_status"] == "PARTIAL_ESTIMATED"
+    assert vendor_b["risk_adjusted_true_cost"]["base"] == Decimal("1141500")
+
+
+def test_pipeline_recommendation_selects_vendor_c():
+    result = run_golden_pipeline()
+
+    recommendation = result["recommendation"]
+
+    assert recommendation["primary_pick"]["vendor"] == "Vendor C"
+    assert recommendation["alternates"][0]["vendor"] == "Vendor A"
+    assert recommendation["not_recommended"][0]["vendor"] == "Vendor B"
+    assert recommendation["close_call"] is True
+
+
+def test_pipeline_includes_fix_to_win_results():
+    result = run_golden_pipeline()
+
+    assert result["fix_to_win"]["status"] == "SUCCESS"
+
+    vendors = result["fix_to_win"]["vendors"]
+
+    assert vendors["Vendor A"]["contender_status"] == "PRICE_CUT_REQUIRED"
+    assert vendors["Vendor B"]["contender_status"] == "POSSIBLE_CONTENDER"
+    assert vendors["Vendor C"]["contender_status"] == "PRIMARY_PICK"
+
+
+def test_fix_to_win_golden_calculations():
+    result = run_golden_pipeline()
+    vendor_b = result["fix_to_win"]["vendors"]["Vendor B"]
+
+    assert vendor_b["break_even_budget"]["low"] == Decimal("56000")
+    assert vendor_b["break_even_budget"]["base"] == Decimal("58500")
+    assert vendor_b["break_even_budget"]["high"] == Decimal("61000")
+
+    assert vendor_b["estimated_fix_cost"]["low"] == Decimal("25000")
+    assert vendor_b["estimated_fix_cost"]["base"] == Decimal("27500")
+    assert vendor_b["estimated_fix_cost"]["high"] == Decimal("30000")
+
+
+def test_fix_to_win_never_changes_original_recommendation():
+    result = run_golden_pipeline()
+
+    assert result["recommendation"]["primary_pick"]["vendor"] == "Vendor C"
+
+    assert (
+        result["vendors"]["Vendor B"]["specification_analysis"]["eligibility"]
+        == "NON_COMPLIANT_MANDATORY"
+    )
+
+    assert (
+        result["fix_to_win"]["vendors"]["Vendor B"]["current_decision_unchanged"]
+        is True
+    )
+
+
+def test_pipeline_rejects_empty_vendor_list():
+    with pytest.raises(ValueError, match="At least one vendor quotation"):
+        run_usp1(
+            GOLDEN_DIR / "boq.csv",
+            {},
+        )

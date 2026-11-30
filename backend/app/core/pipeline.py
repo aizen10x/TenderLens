@@ -11,6 +11,10 @@ from backend.app.core.validation import (
 from backend.app.core.scope_analysis import analyze_vendor_scope
 from backend.app.core.spec_analysis import analyze_vendor_specifications
 from backend.app.core.recommendation import recommend_vendor
+from backend.app.core.risk_adjusted_cost import (
+    calculate_risk_adjusted_true_cost,
+)
+from backend.app.core.fix_to_win import analyze_fix_to_win
 from backend.app.core.units import (
     normalize_unit,
     convert_quantity,
@@ -100,7 +104,9 @@ def run_usp1(
 
     USP1: Scope analysis and Leveled Price.
     USP2: Specification analysis.
-    USP3: Explainable Award Recommendation.
+    USP3 Part A: Risk-Adjusted True Cost.
+    USP3 Part B: Explainable Award Recommendation.
+    USP3 Part C: Fix-to-Win Advisor.
     """
 
     boq_items = load_tabular_file(boq_file)
@@ -234,20 +240,35 @@ def run_usp1(
             adjustments,
         )
 
+        # USP3 Part A: Risk-Adjusted True Cost
+        risk_adjusted_true_cost = (
+            calculate_risk_adjusted_true_cost(leveled_price)
+        )
+
         results[vendor_name] = {
             "quoted_total": quoted_total,
             "scope_analysis": scope,
             "validation_errors": validation_errors,
             "leveled_price": leveled_price,
             "specification_analysis": specification_analysis,
+            "risk_adjusted_true_cost": risk_adjusted_true_cost,
         }
 
-    # USP3: Explainable Award Recommendation
+    # USP3 Part B: Explainable Award Recommendation
     recommendation = recommend_vendor(results)
+
+    # USP3 Part C: Fix-to-Win Advisor
+    fix_to_win = analyze_fix_to_win(
+        boq_items=boq_items,
+        vendors=results,
+        vendor_rows=vendor_data,
+        recommendation=recommendation,
+    )
 
     return {
         "boq_file": Path(boq_file).name,
         "vendor_count": len(vendor_files),
         "vendors": results,
         "recommendation": recommendation,
+        "fix_to_win": fix_to_win,
     }
