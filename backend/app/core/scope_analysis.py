@@ -9,9 +9,21 @@ from backend.app.core.units import (
 )
 
 
-def normalize_status(status: Any) -> str:
-    """Normalize vendor inclusion status without assuming blank means included."""
+# Controlled aliases: vendor quotation name -> canonical BOQ item name.
+# Add new aliases only when they are genuinely equivalent items.
+ITEM_ALIASES = {
+    "steel": "tmt steel",
+}
 
+
+def normalize_item_name(name: Any) -> str:
+    """Normalize an item name and resolve known vendor naming aliases."""
+    value = str(name or "").strip().casefold()
+    return ITEM_ALIASES.get(value, value)
+
+
+def normalize_status(status: Any) -> str:
+    """Normalize an explicitly supplied vendor inclusion status."""
     value = str(status or "").strip().lower()
 
     if value in {"included", "include", "yes"}:
@@ -29,6 +41,29 @@ def normalize_status(status: Any) -> str:
     return "AMBIGUOUS_MAPPING"
 
 
+def get_effective_status(quote: dict[str, Any]) -> str:
+    """
+    Use an explicit status when provided.
+
+    If status is blank, treat the row as included only when all
+    basic quotation fields are present.
+    """
+    raw_status = str(quote.get("status") or "").strip()
+
+    if raw_status:
+        return normalize_status(raw_status)
+
+    required_fields = ("quantity", "unit", "rate", "total")
+
+    for field in required_fields:
+        value = quote.get(field)
+
+        if value is None or str(value).strip() == "":
+            return "AMBIGUOUS_MAPPING"
+
+    return "INCLUDED"
+
+
 def analyze_vendor_scope(
     boq_items: list[dict[str, Any]],
     quotation_items: list[dict[str, Any]],
@@ -36,8 +71,8 @@ def analyze_vendor_scope(
     """
     Compare vendor quotation items against the original BOQ.
 
-    This version uses exact, case-insensitive item-name matching.
-    It preserves source provenance and flags uncertain mappings.
+    Supports exact case-insensitive matching and explicitly configured
+    item aliases. Preserves source provenance and flags uncertain mappings.
     """
 
     quotation_by_name: dict[str, list[dict[str, Any]]] = {}
@@ -48,19 +83,15 @@ def analyze_vendor_scope(
         if not name:
             continue
 
-        key = name.casefold()
+        key = normalize_item_name(name)
         quotation_by_name.setdefault(key, []).append(quote)
 
     results = []
-    matched_names = set()
-    boq_names = {
-        str(item.get("item") or "").strip().casefold()
-        for item in boq_items
-    }
+    matched_quote_ids: set[int] = set()
 
     for boq in boq_items:
         item_name = str(boq.get("item") or "").strip()
-        key = item_name.casefold()
+        key = normalize_item_name(item_name)
         matches = quotation_by_name.get(key, [])
 
         if not matches:
@@ -73,11 +104,10 @@ def analyze_vendor_scope(
             })
             continue
 
-        # Record the name so duplicate rows are not reported again
-        # as unmatched quotation items later.
-        matched_names.add(key)
-
         if len(matches) > 1:
+            for quote in matches:
+                matched_quote_ids.add(id(quote))
+
             results.append({
                 "item": item_name,
                 "status": "AMBIGUOUS_MAPPING",
@@ -88,7 +118,9 @@ def analyze_vendor_scope(
             continue
 
         quote = matches[0]
-        status = normalize_status(quote.get("status"))
+        matched_quote_ids.add(id(quote))
+
+        status = get_effective_status(quote)
 
         result = {
             "item": item_name,
@@ -116,7 +148,9 @@ def analyze_vendor_scope(
                 raise ValueError("Quantity must be finite.")
 
             if boq_quantity <= 0 or vendor_quantity < 0:
-                raise ValueError("BOQ quantity must be positive and vendor quantity non-negative.")
+                raise ValueError(
+                    "BOQ quantity must be positive and vendor quantity non-negative."
+                )
 
             boq_unit = normalize_unit(str(boq["unit"]))
             vendor_unit = normalize_unit(str(quote["unit"]))
@@ -148,12 +182,14 @@ def analyze_vendor_scope(
 
         results.append(result)
 
-    # Retain quotation rows that do not match any BOQ item.
+    # Keep genuinely unmatched quotation rows visible for review.
     for quote in quotation_items:
-        name = str(quote.get("item") or "").strip()
-        key = name.casefold()
+        if id(quote) in matched_quote_ids:
+            continue
 
-        if name and key not in matched_names and key not in boq_names:
+        name = str(quote.get("item") or "").strip()
+
+        if name:
             results.append({
                 "item": name,
                 "status": "AMBIGUOUS_MAPPING",
