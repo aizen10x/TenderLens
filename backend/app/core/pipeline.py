@@ -10,6 +10,7 @@ from backend.app.core.validation import (
 )
 from backend.app.core.scope_analysis import analyze_vendor_scope
 from backend.app.core.spec_analysis import analyze_vendor_specifications
+from backend.app.core.recommendation import recommend_vendor
 from backend.app.core.units import (
     normalize_unit,
     convert_quantity,
@@ -43,13 +44,7 @@ def _estimate_item_costs(
     boq_item: dict[str, Any],
     other_vendor_rows: list[dict[str, Any]],
 ) -> list[Decimal]:
-    """
-    Find comparable, validated prices for a BOQ item
-    from other vendors.
-
-    Only exact item matches with compatible units and
-    matching quantities are accepted.
-    """
+    """Find comparable, validated prices from other vendors."""
 
     estimates = []
 
@@ -101,14 +96,11 @@ def run_usp1(
     vendor_files: dict[str, str | Path],
 ) -> dict[str, Any]:
     """
-    Run the combined USP1 + USP2 analysis workflow.
+    Run the complete TenderLens analysis workflow.
 
-    1. Load BOQ and vendor files.
-    2. Analyze scope.
-    3. Validate financial data.
-    4. Estimate excluded or missing items using other vendors.
-    5. Calculate Leveled Price.
-    6. Analyze vendor specifications.
+    USP1: Scope analysis and Leveled Price.
+    USP2: Specification analysis.
+    USP3: Explainable Award Recommendation.
     """
 
     boq_items = load_tabular_file(boq_file)
@@ -151,7 +143,7 @@ def run_usp1(
         validation_errors = []
         adjustments = []
 
-        # Calculate the total of valid, included BOQ items.
+        # Calculate valid included item totals.
         for quote in quotation_items:
 
             key = _item_key(quote.get("item"))
@@ -176,8 +168,7 @@ def run_usp1(
                     "error": str(error),
                 })
 
-        # Estimate explicitly excluded or unmentioned BOQ items
-        # from other vendors. Never silently use zero.
+        # Estimate excluded or unmentioned BOQ items.
         for boq_item in boq_items:
 
             key = _item_key(boq_item.get("item"))
@@ -248,13 +239,15 @@ def run_usp1(
             "scope_analysis": scope,
             "validation_errors": validation_errors,
             "leveled_price": leveled_price,
-
-            # USP2 result
             "specification_analysis": specification_analysis,
         }
+
+    # USP3: Explainable Award Recommendation
+    recommendation = recommend_vendor(results)
 
     return {
         "boq_file": Path(boq_file).name,
         "vendor_count": len(vendor_files),
         "vendors": results,
+        "recommendation": recommendation,
     }
