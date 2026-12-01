@@ -80,25 +80,19 @@ def _estimate_missing_quantity_costs(
     return estimates
 
 
-def run_usp1(
-    boq_file: str | Path,
-    vendor_files: dict[str, str | Path],
+def run_usp1_from_data(
+    boq_items: list[dict[str, Any]],
+    vendor_data: dict[str, list[dict[str, Any]]],
+    boq_file_name: str = "BOQ",
 ) -> dict[str, Any]:
     """
-    Complete TenderLens analysis:
-    USP1 scope analysis and Leveled Price;
-    USP2 specification analysis;
-    USP3 risk-adjusted cost, recommendation and Fix-to-Win;
-    Supporting Feature 2 Bid Similarity Detector.
-    """
-    boq_items = load_tabular_file(boq_file)
-    if not vendor_files:
-        raise ValueError("At least one vendor quotation is required.")
+    Run the complete TenderLens analysis using already-extracted data.
 
-    vendor_data = {
-        vendor_name: load_tabular_file(file_path)
-        for vendor_name, file_path in vendor_files.items()
-    }
+    Supports both tabular file rows and Gemini-extracted quotation rows.
+    Does not create temporary files.
+    """
+    if not vendor_data:
+        raise ValueError("At least one vendor quotation is required.")
 
     results: dict[str, Any] = {}
 
@@ -217,19 +211,46 @@ def run_usp1(
         }
 
     recommendation = recommend_vendor(results)
+
     fix_to_win = analyze_fix_to_win(
         boq_items=boq_items,
         vendors=results,
         vendor_rows=vendor_data,
         recommendation=recommendation,
     )
+
     bid_similarity_analysis = detect_bid_similarity(vendor_data)
 
     return {
-        "boq_file": Path(boq_file).name,
-        "vendor_count": len(vendor_files),
+        "boq_file": Path(boq_file_name).name,
+        "vendor_count": len(vendor_data),
         "vendors": results,
         "recommendation": recommendation,
         "fix_to_win": fix_to_win,
         "bid_similarity_analysis": bid_similarity_analysis,
     }
+
+
+def run_usp1(
+    boq_file: str | Path,
+    vendor_files: dict[str, str | Path],
+) -> dict[str, Any]:
+    """
+    Load CSV/Excel files and run the complete TenderLens analysis.
+    Existing file-based API remains backward compatible.
+    """
+    if not vendor_files:
+        raise ValueError("At least one vendor quotation is required.")
+
+    boq_items = load_tabular_file(boq_file)
+
+    vendor_data = {
+        vendor_name: load_tabular_file(file_path)
+        for vendor_name, file_path in vendor_files.items()
+    }
+
+    return run_usp1_from_data(
+        boq_items=boq_items,
+        vendor_data=vendor_data,
+        boq_file_name=Path(boq_file).name,
+    )

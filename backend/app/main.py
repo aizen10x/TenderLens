@@ -1,9 +1,10 @@
 
+import json
+import math
+import re
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import re
-import math
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,7 +13,9 @@ from pydantic import BaseModel
 
 from backend.app.db import engine, Base, SessionLocal
 from backend.app import models
-from backend.app.core.pipeline import run_usp1
+
+from backend.app.core.pipeline import run_usp1, run_usp1_from_data
+from backend.app.core.ingest import load_tabular_file
 from backend.app.core.text_extraction import (
     extract_quotation_text,
     TextExtractionError,
@@ -42,6 +45,7 @@ app = FastAPI(
     version="1.0.0",
 )
 
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -65,21 +69,31 @@ def custom_openapi():
     )
 
     schemas = openapi_schema.get("components", {}).get("schemas", {})
-    request_schema = schemas.get(
-        "Body_analyze_bids_api_analyze_post", {}
-    )
-    properties = request_schema.get("properties", {})
 
-    boq_schema = properties.get("boq_file", {})
-    if boq_schema.get("contentMediaType"):
-        boq_schema.pop("contentMediaType", None)
-        boq_schema["format"] = "binary"
+    for schema_name, request_schema in schemas.items():
+        if not schema_name.startswith("Body_"):
+            continue
 
-    vendor_schema = properties.get("vendor_files", {})
-    vendor_items = vendor_schema.get("items", {})
-    if vendor_items.get("contentMediaType"):
-        vendor_items.pop("contentMediaType", None)
-        vendor_items["format"] = "binary"
+        if "analyze" not in schema_name:
+            continue
+
+        properties = request_schema.get("properties", {})
+
+        for field_name in ("boq_file", "vendor_files"):
+            field_schema = properties.get(field_name, {})
+
+            if field_schema.get("contentMediaType"):
+                field_schema.pop("contentMediaType", None)
+                field_schema["format"] = "binary"
+
+            items_schema = field_schema.get("items", {})
+
+            if (
+                isinstance(items_schema, dict)
+                and items_schema.get("contentMediaType")
+            ):
+                items_schema.pop("contentMediaType", None)
+                items_schema["format"] = "binary"
 
     app.openapi_schema = openapi_schema
     return app.openapi_schema
@@ -94,8 +108,10 @@ def make_json_safe(value):
     if isinstance(value, Decimal):
         if not value.is_finite():
             return None
+
         if value == value.to_integral_value():
             return int(value)
+
         return float(value)
 
     if isinstance(value, float):
@@ -116,26 +132,23 @@ def make_json_safe(value):
 
 
 def normalize_vendor_names(
-    vendor_names: list[str] | None,
+    vendor_names: str | None,
     vendor_files: list[UploadFile],
 ) -> list[str]:
+
     if vendor_names:
-        cleaned_names = []
-        for value in vendor_names:
-            cleaned_names.extend(
-                part.strip()
-                for part in value.split(",")
-                if part.strip()
-            )
+        cleaned_names = [
+            part.strip()
+            for part in vendor_names.split(",")
+            if part.strip()
+        ]
 
         if len(cleaned_names) != len(vendor_files):
             raise HTTPException(
                 status_code=400,
                 detail=(
                     f"Received {len(cleaned_names)} vendor names "
-                    f"but {len(vendor_files)} vendor files. "
-                    "The number of vendor names must match "
-                    "the number of vendor files."
+                    f"but {len(vendor_files)} vendor files."
                 ),
             )
 
@@ -144,6 +157,7 @@ def normalize_vendor_names(
                 status_code=400,
                 detail="Vendor names must be unique.",
             )
+
         return cleaned_names
 
     generated_names = [
@@ -158,18 +172,98 @@ def normalize_vendor_names(
     if len(set(generated_names)) != len(generated_names):
         raise HTTPException(
             status_code=400,
-            detail=(
-                "Duplicate vendor filenames found. "
-                "Please provide unique vendor_names."
-            ),
+            detail="Duplicate vendor filenames found.",
         )
+
     return generated_names
+
+
+def parse_vendor_text_payload(
+    vendor_texts: str,
+    vendor_names: str | None,
+) -> list[dict]:
+
+    try:
+        data = json.loads(vendor_texts)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="vendor_texts must contain valid JSON.",
+        ) from exc
+
+    if not isinstance(data, list) or not data:
+        raise HTTPException(
+            status_code=400,
+            detail="vendor_texts must be a non-empty JSON array.",
+        )
+
+    if len(data) > 10:
+        raise HTTPException(
+            status_code=400,
+            detail="A maximum of 10 vendor quotations is allowed.",
+        )
+
+    parsed_vendors = []
+
+    for index, vendor in enumerate(data, start=1):
+        if not isinstance(vendor, dict):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Vendor entry {index} must be a JSON object.",
+            )
+
+        name = vendor.get("vendor_name")
+        quotation = vendor.get("quotation_text")
+
+        if not isinstance(name, str) or not name.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Vendor name is missing in entry {index}.",
+            )
+
+        if not isinstance(quotation, str) or not quotation.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Quotation text is empty for entry {index}.",
+            )
+
+        parsed_vendors.append({
+            "vendor_name": name.strip(),
+            "quotation_text": quotation.strip(),
+        })
+
+    names = [vendor["vendor_name"] for vendor in parsed_vendors]
+
+    if len(set(names)) != len(names):
+        raise HTTPException(
+            status_code=400,
+            detail="Vendor names in JSON must be unique.",
+        )
+
+    if vendor_names:
+        supplied_names = [
+            name.strip()
+            for name in vendor_names.split(",")
+            if name.strip()
+        ]
+
+        if supplied_names != names:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "vendor_names must match the vendor_name values "
+                    "inside vendor_texts JSON, in the same order."
+                ),
+            )
+
+    return parsed_vendors
 
 
 async def save_uploaded_file(
     upload: UploadFile,
     folder: Path,
 ) -> Path:
+
     original_name = (
         (upload.filename or "")
         .replace("\\", "/")
@@ -177,7 +271,10 @@ async def save_uploaded_file(
     )
 
     if not original_name or original_name in {".", ".."}:
-        raise HTTPException(status_code=400, detail="Invalid filename.")
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid filename.",
+        )
 
     safe_name = re.sub(r'[<>:"/\\|?*]', "_", original_name)
     extension = Path(safe_name).suffix.lower()
@@ -192,6 +289,7 @@ async def save_uploaded_file(
         )
 
     content = await upload.read()
+
     if not content:
         raise HTTPException(
             status_code=400,
@@ -207,6 +305,7 @@ async def save_uploaded_file(
     folder.mkdir(parents=True, exist_ok=True)
     destination = folder / safe_name
     destination.write_bytes(content)
+
     return destination
 
 
@@ -228,6 +327,7 @@ def health_check():
 
 @app.post("/api/extract-text")
 def extract_text(request: TextExtractionRequest):
+
     try:
         extraction = extract_quotation_text(
             request.quotation_text
@@ -260,10 +360,7 @@ def extract_text(request: TextExtractionRequest):
         })
 
     except TextExtractionError as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error),
-        )
+        raise HTTPException(status_code=400, detail=str(error))
 
     except Exception as error:
         raise HTTPException(
@@ -276,39 +373,46 @@ def extract_text(request: TextExtractionRequest):
 async def analyze_bids(
     boq_file: UploadFile = File(...),
     vendor_files: list[UploadFile] = File(...),
-    vendor_names: list[str] | None = Form(default=None),
+    vendor_names: str | None = Form(default=None),
 ):
-    if not vendor_files:
-        raise HTTPException(
-            status_code=400,
-            detail="Upload at least one vendor quotation file.",
-        )
 
     try:
+        if not vendor_files:
+            raise HTTPException(
+                status_code=400,
+                detail="Upload at least one vendor quotation file.",
+            )
+
         cleaned_names = normalize_vendor_names(
-            vendor_names, vendor_files
+            vendor_names,
+            vendor_files,
         )
 
         with TemporaryDirectory(prefix="tenderlens_") as temp_dir:
             temp_root = Path(temp_dir)
 
             boq_path = await save_uploaded_file(
-                boq_file, temp_root / "boq"
+                boq_file,
+                temp_root / "boq",
             )
 
             vendor_paths = {}
+
             for index, (vendor_file, vendor_name) in enumerate(
                 zip(vendor_files, cleaned_names)
             ):
                 saved_path = await save_uploaded_file(
-                    vendor_file, temp_root / f"vendor_{index}"
+                    vendor_file,
+                    temp_root / f"vendor_{index}",
                 )
+
                 vendor_paths[vendor_name] = str(saved_path)
 
             result = run_usp1(
                 boq_file=str(boq_path),
                 vendor_files=vendor_paths,
             )
+
             return make_json_safe(result)
 
     except HTTPException:
@@ -328,15 +432,104 @@ async def analyze_bids(
 
     finally:
         await boq_file.close()
+
         for vendor_file in vendor_files:
             await vendor_file.close()
 
 
+@app.post("/api/analyze-text")
+async def analyze_text_bids(
+    boq_file: UploadFile = File(...),
+    vendor_texts: str = Form(...),
+    vendor_names: str | None = Form(default=None),
+):
+
+    try:
+        parsed_vendors = parse_vendor_text_payload(
+            vendor_texts,
+            vendor_names,
+        )
+
+        with TemporaryDirectory(prefix="tenderlens_text_") as temp_dir:
+            temp_root = Path(temp_dir)
+
+            boq_path = await save_uploaded_file(
+                boq_file,
+                temp_root / "boq",
+            )
+
+            boq_items = load_tabular_file(boq_path)
+
+            vendor_data = {}
+            extraction_summary = {}
+
+            for vendor in parsed_vendors:
+                vendor_name = vendor["vendor_name"]
+
+                extraction = extract_quotation_text(
+                    vendor["quotation_text"]
+                )
+
+                if not extraction["items"]:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"No quotation line items could be extracted "
+                            f"for {vendor_name}."
+                        ),
+                    )
+
+                vendor_data[vendor_name] = extraction["items"]
+
+                extraction_summary[vendor_name] = {
+                    "item_count": extraction["item_count"],
+                    "model": extraction["model"],
+                }
+
+            result = run_usp1_from_data(
+                boq_items=boq_items,
+                vendor_data=vendor_data,
+                boq_file_name=boq_path.name,
+            )
+
+            result["input_source"] = "gemini_pasted_text"
+            result["text_extraction"] = extraction_summary
+
+            return make_json_safe(result)
+
+    except HTTPException:
+        raise
+
+    except TextExtractionError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Quotation extraction failed: {str(exc)}",
+        )
+
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unable to analyze the quotations: {str(exc)}",
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Text analysis failed: {str(exc)}",
+        )
+
+    finally:
+        await boq_file.close()
+
+
 @app.get("/tenders")
 def get_all_tenders():
+
     db = SessionLocal()
+
     try:
         tenders = db.query(models.Tender).all()
+
         return [
             {
                 "id": tender.id,
@@ -349,13 +542,16 @@ def get_all_tenders():
             }
             for tender in tenders
         ]
+
     finally:
         db.close()
 
 
 @app.post("/tenders")
 def create_tender(tender: TenderCreate):
+
     db = SessionLocal()
+
     try:
         new_tender = models.Tender(
             title=tender.title,
@@ -380,5 +576,6 @@ def create_tender(tender: TenderCreate):
             "deadline": new_tender.deadline,
             "description": new_tender.description,
         }
+
     finally:
         db.close()
