@@ -37,64 +37,133 @@ function normalizeItemName(item: string) {
   return item.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-// Parse WhatsApp-style quotation text.
+// Parse common WhatsApp, email and manually typed quotation formats.
+// Supported examples:
+// Cement 200 bags @ 380
+// Cement - 200 bags - Rs. 380
+// Cement 200 bags at ₹380
+// Cement 200 bags x 380
+// 200 bags Cement @ 380
+// Cement | 200 | bags | 380
 function parsePastedQuotation(text: string) {
   const items: ExtractedItem[] = [];
   const errors: string[] = [];
-
-  const lines = text.split(/\r?\n/).filter((line) => line.trim());
-
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const seenItems = new Map<string, number>();
 
-  for (const [index, line] of lines.entries()) {
-    const parts = line.split('@');
+  const cleanNumber = (value: string) =>
+    Number(value.replace(/[₹,\s]/g, '').replace(/^(?:rs\.?|inr)/i, ''));
 
-    if (parts.length !== 2) {
-      errors.push(`Could not understand: ${line}`);
-      continue;
-    }
-
-    const description = parts[0].trim();
-    const rate = Number(parts[1].replace(/[₹,\s]/g, ''));
-
-    const match = description.match(
-      /^(.+?)\s+(\d+(?:\.\d+)?)\s+([a-zA-Z][a-zA-Z\s]*)$/i
+  const isMetadataLine = (line: string) => {
+    const normalized = line.toLowerCase().replace(/[.!,:;]+$/g, '').trim();
+    return (
+      /^(hi|hello|dear|sir|madam|thanks|thank you|regards|best regards|quotation|quote|price list|vendor quotation|material quotation|item details|items|as discussed|please find|below are|total|grand total|subtotal|gst|tax|delivery|validity|terms and conditions)\b/i.test(normalized) ||
+      /^(vendor|supplier|company|name|date|phone|mobile|address)\s*[:=-]/i.test(normalized) ||
+      /^\+?\d[\d\s()-]{7,}$/.test(normalized)
     );
+  };
 
-    if (!match || !Number.isFinite(rate) || rate <= 0) {
-      errors.push(`Could not extract item details: ${line}`);
+  const parseLine = (line: string): Omit<ExtractedItem, 'total'> | null => {
+    const number = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
+    const currency = String.raw`(?:₹\s*|rs\.?\s*|inr\s*)?`;
+    const unit = String.raw`([a-zA-Z][a-zA-Z\s./]*?)`;
+
+    // Delimited spreadsheet-like text: Item | Quantity | Unit | Rate
+    const columns = line.split(/[|\t;]/).map((part) => part.trim()).filter(Boolean);
+    if (columns.length >= 4) {
+      const quantity = cleanNumber(columns[1]);
+      const rate = cleanNumber(columns[3]);
+      if (columns[0] && Number.isFinite(quantity) && Number.isFinite(rate)) {
+        return { item: columns[0], quantity, unit: columns[2], rate };
+      }
+    }
+
+    // Item first: Item 200 bags @ 380 / at ₹380 / x 380 / rate: 380
+    const itemFirstPatterns = [
+      new RegExp(String.raw`^(.+?)\s*[-:]?\s+(${number})\s+${unit}\s*(?:@|at\b|x\b|×|rate\s*[:=])\s*${currency}(${number})(?:\s*\/\s*[a-zA-Z]+)?$`, 'i'),
+      new RegExp(String.raw`^(.+?)\s*[-:]?\s+(${number})\s+${unit}\s+${currency}(${number})$`, 'i'),
+    ];
+
+    for (const pattern of itemFirstPatterns) {
+      const match = line.match(pattern);
+      if (match) {
+        return {
+          item: match[1].replace(/[\s-]+$/, '').trim(),
+          quantity: cleanNumber(match[2]),
+          unit: match[3].trim(),
+          rate: cleanNumber(match[4]),
+        };
+      }
+    }
+
+    // Quantity first: 200 bags Cement @ 380
+    const quantityFirst = line.match(
+      new RegExp(String.raw`^(${number})\s+${unit}\s+(.+?)\s*(?:@|at\b|x\b|×|rate\s*[:=])\s*${currency}(${number})$`, 'i')
+    );
+    if (quantityFirst) {
+      return {
+        item: quantityFirst[3].trim(),
+        quantity: cleanNumber(quantityFirst[1]),
+        unit: quantityFirst[2].trim(),
+        rate: cleanNumber(quantityFirst[4]),
+      };
+    }
+
+    // Hyphen-separated: Cement - 200 bags - Rs. 380
+    const hyphenated = line.match(
+      new RegExp(String.raw`^(.+?)\s+-\s+(${number})\s+${unit}\s+-\s+${currency}(${number})$`, 'i')
+    );
+    if (hyphenated) {
+      return {
+        item: hyphenated[1].trim(),
+        quantity: cleanNumber(hyphenated[2]),
+        unit: hyphenated[3].trim(),
+        rate: cleanNumber(hyphenated[4]),
+      };
+    }
+
+    return null;
+  };
+
+  for (const [index, line] of lines.entries()) {
+    if (isMetadataLine(line)) continue;
+
+    const parsed = parseLine(line);
+    if (!parsed) {
+      // Plain narrative lines are ignored; lines containing numbers are likely
+      // intended quotation rows and should be corrected rather than silently lost.
+      if (/\d/.test(line)) errors.push(`Could not extract item, quantity, unit and rate from line ${index + 1}: ${line}`);
       continue;
     }
 
-    const [, item, quantityText, unit] = match;
-    const quantity = Number(quantityText);
-
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      errors.push(`Invalid quantity: ${line}`);
+    if (!parsed.item || !parsed.unit) {
+      errors.push(`Missing item name or unit on line ${index + 1}: ${line}`);
+      continue;
+    }
+    if (!Number.isFinite(parsed.quantity) || parsed.quantity <= 0) {
+      errors.push(`Quantity must be greater than zero on line ${index + 1}: ${line}`);
+      continue;
+    }
+    if (!Number.isFinite(parsed.rate) || parsed.rate <= 0) {
+      errors.push(`Rate must be greater than zero on line ${index + 1}: ${line}`);
       continue;
     }
 
-    const cleanItemName = item.trim();
-    const normalizedName = normalizeItemName(cleanItemName);
-
-    // Detect duplicate item names without discarding either row.
+    const normalizedName = normalizeItemName(parsed.item);
     if (seenItems.has(normalizedName)) {
-      const firstLine = seenItems.get(normalizedName);
-
-      errors.push(
-        `Duplicate item detected: ${cleanItemName} (lines ${firstLine} and ${index + 1}). Please review the duplicate entries.`
-      );
+      errors.push(`Duplicate item detected: ${parsed.item} (lines ${seenItems.get(normalizedName)} and ${index + 1}). Please review the duplicate entries.`);
     } else {
       seenItems.set(normalizedName, index + 1);
     }
 
     items.push({
-      item: cleanItemName,
-      quantity,
-      unit: unit.trim(),
-      rate,
-      total: Number((quantity * rate).toFixed(2)),
+      ...parsed,
+      total: Number((parsed.quantity * parsed.rate).toFixed(2)),
     });
+  }
+
+  if (items.length === 0 && errors.length === 0) {
+    errors.push('No quotation rows were recognized. Use formats such as "Cement 200 bags @ 380" or "Cement - 200 bags - Rs. 380".');
   }
 
   return { items, errors };

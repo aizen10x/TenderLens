@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import type { USP1AnalysisResult } from './types';
 import UploadPage from './pages/UploadPage';
 import ComparisonPage from './pages/ComparisonPage';
+import RecommendationPage from './pages/RecommendationPage';
+import ReviewPage from './pages/ReviewPage';
 
 type Page = 'upload' | 'comparison' | 'recommendation' | 'review';
 
@@ -45,9 +47,9 @@ export default function App() {
       <nav className="mb-6 flex flex-wrap gap-2">
         {tabs.map((tab) => {
           const disabled =
-            (tab.id === 'comparison' && !result) ||
-            tab.id === 'recommendation' ||
-            tab.id === 'review';
+         (tab.id === 'comparison' && !result) ||
+         (tab.id === 'recommendation' && !result) ||
+         (tab.id === 'review' && !result);
 
           return (
             <button
@@ -79,17 +81,15 @@ export default function App() {
         <ComparisonPage result={result} />
       )}
 
-      {page === 'recommendation' && (
-        <p className="rounded-lg border bg-white p-5 text-gray-600">
-          Recommendation integration is coming with USP3.
-        </p>
+      
+         {page === 'recommendation' && result && (
+        <RecommendationPage result={result} />
+        
       )}
-
-      {page === 'review' && (
-        <p className="rounded-lg border bg-white p-5 text-gray-600">
-          Review and approval integration is coming next.
-        </p>
-      )}
+      {page === 'review' && result && (
+  <ReviewPage result={result} />
+)}
+      
     </div>
   );
 }
