@@ -12,6 +12,14 @@ from pydantic import BaseModel
 from backend.app.db import engine, Base, SessionLocal
 from backend.app import models
 from backend.app.core.pipeline import run_usp1
+from backend.app.core.text_extraction import (
+    extract_quotation_text,
+    TextExtractionError,
+)
+from backend.app.core.validation import (
+    validate_quotation_item,
+    ValidationError,
+)
 
 
 # Request schema for creating a tender
@@ -22,6 +30,11 @@ class TenderCreate(BaseModel):
     location: str
     deadline: str
     description: str
+
+
+# Request schema for pasted quotation text
+class TextExtractionRequest(BaseModel):
+    quotation_text: str
 
 
 # Initialize FastAPI
@@ -143,6 +156,56 @@ def health_check():
         "status": "ok",
         "service": "tenderlens-backend"
     }
+
+
+# Gemini-powered pasted quotation text extraction
+@app.post("/api/extract-text")
+def extract_text(request: TextExtractionRequest):
+
+    try:
+        extraction = extract_quotation_text(
+            request.quotation_text
+        )
+
+        validated_items = []
+
+        for item in extraction["items"]:
+
+            try:
+                validation = validate_quotation_item(item)
+
+                validated_items.append({
+                    **item,
+                    "validation_status": validation["status"],
+                    "validation_message": validation["message"],
+                })
+
+            except ValidationError as error:
+
+                validated_items.append({
+                    **item,
+                    "validation_status": "UNRESOLVED",
+                    "validation_message": str(error),
+                })
+
+        return make_json_safe({
+            "source": "pasted_text",
+            "item_count": len(validated_items),
+            "model": extraction["model"],
+            "items": validated_items,
+        })
+
+    except TextExtractionError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Text extraction failed: {str(error)}"
+        )
 
 
 # Analyze BOQ and multiple vendor quotations
