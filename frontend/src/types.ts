@@ -169,6 +169,107 @@ export type USP1AnalysisResult = {
   vendor_count: number;
   vendors: Record<string, USP1VendorResult>;
 
+  // USP 3: Recommendation
+  recommendation: RecommendationResult;
+  fix_to_win: FixToWinResult;
+
   // Supporting Feature 2
   bid_similarity_analysis: BidSimilarityAnalysis;
+};
+
+export type RecommendationPrimaryPick = {
+  vendor: string;
+  decision: string;
+  leveled_base: number;
+  leveled_low: number;
+  leveled_high: number;
+  price_status: string;
+  is_partial: boolean;
+  scope_issues: Array<{
+    item: string;
+    status: string;
+    issue: string | null;
+  }>;
+  reason: string;
+};
+
+export type RecommendationAlternate = {
+  vendor: string;
+  decision: string;
+  leveled_base: number;
+  price_gap: number;
+  scope_issues: Array<{
+    item: string;
+    status: string;
+    issue: string | null;
+  }>;
+  reason: string;
+};
+
+export type RecommendationResult = {
+  status: string;
+  recommendation_status: string;
+  primary_pick: RecommendationPrimaryPick | null;
+  alternates: RecommendationAlternate[];
+  not_recommended: Array<{
+    vendor: string;
+    decision: string;
+    eligibility: string;
+    reason: string;
+  }>;
+  insufficient_information: Array<{
+    vendor: string;
+    reason: string;
+  }>;
+  lead_margin: number | null;
+  lead_margin_percent: number | null;
+  close_call: boolean;
+  explanation: string;
+};
+
+export type FixToWinVendor = {
+  vendor: string;
+  is_primary_pick: boolean;
+  current_decision_unchanged: boolean;
+  blockers: Array<Record<string, unknown>>;
+  fix_estimates: Array<{
+    item: string;
+    status: string;
+    low: number | null;
+    base: number | null;
+    high: number | null;
+    source: string;
+  }>;
+  unresolved_items: Array<{
+    item: string;
+    reason: string;
+  }>;
+  break_even_budget: {
+    low: number | null;
+    base: number | null;
+    high: number | null;
+  };
+  estimated_fix_cost: {
+    low: number;
+    base: number;
+    high: number;
+  };
+  price_cut_target: {
+    must_be_more_than: number;
+    target_price: string;
+  } | null;
+  contender_status: string;
+  clarification_draft: string | null;
+  warning: string;
+};
+
+export type FixToWinResult = {
+  status: string;
+  primary_vendor: string | null;
+  vendors: Record<string, FixToWinVendor>;
+  explanation: string;
+};
+
+export type RiskAdjustedCostResult = {
+  [key: string]: unknown;
 };
