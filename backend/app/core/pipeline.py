@@ -2,6 +2,7 @@
 from pathlib import Path
 from decimal import Decimal
 from typing import Any
+import uuid
 
 from backend.app.core.ingest import load_tabular_file
 from backend.app.core.validation import validate_quotation_item, ValidationError
@@ -93,6 +94,9 @@ def run_usp1_from_data(
     """
     if not vendor_data:
         raise ValueError("At least one vendor quotation is required.")
+
+    # Generate a unique ID for this analysis.
+    analysis_id = str(uuid.uuid4())
 
     results: dict[str, Any] = {}
 
@@ -222,6 +226,7 @@ def run_usp1_from_data(
     bid_similarity_analysis = detect_bid_similarity(vendor_data)
 
     return {
+        "analysis_id": analysis_id,
         "boq_file": Path(boq_file_name).name,
         "vendor_count": len(vendor_data),
         "vendors": results,

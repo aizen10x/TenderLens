@@ -165,6 +165,7 @@ export type BidSimilarityAnalysis = {
 // ==========================================
 
 export type USP1AnalysisResult = {
+  analysis_id: string;
   boq_file: string;
   vendor_count: number;
   vendors: Record<string, USP1VendorResult>;

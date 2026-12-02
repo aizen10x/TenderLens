@@ -10,9 +10,12 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.db import engine, Base, SessionLocal
 from backend.app import models
+from backend.app.api.approvals import router as approvals_router
+from backend.app.api.analysis_history import router as analysis_history_router
 
 from backend.app.core.pipeline import run_usp1, run_usp1_from_data
 from backend.app.core.ingest import load_tabular_file
@@ -44,6 +47,10 @@ app = FastAPI(
     description="Backend API for TenderLens tender analysis platform",
     version="1.0.0",
 )
+
+
+app.include_router(approvals_router)
+app.include_router(analysis_history_router)
 
 
 app.add_middleware(
@@ -129,6 +136,90 @@ def make_json_safe(value):
         return [make_json_safe(item) for item in value]
 
     return value
+
+
+def register_analysis(
+    result: dict,
+    boq_file_name: str | None = None,
+):
+    """
+    Save a successfully completed analysis in the database.
+
+    This record is later used by the approval and audit APIs
+    to verify that an analysis and its vendors actually exist.
+    """
+
+    analysis_id = result.get("analysis_id")
+
+    if not analysis_id:
+        raise ValueError(
+            "Analysis result does not contain an analysis_id."
+        )
+
+    vendors = result.get("vendors") or {}
+
+    if not isinstance(vendors, dict) or not vendors:
+        raise ValueError(
+            "Analysis result does not contain valid vendor data."
+        )
+
+    vendor_names = list(vendors.keys())
+
+    recommendation = result.get("recommendation") or {}
+    primary_pick = recommendation.get("primary_pick")
+
+    suggested_vendor = None
+
+    if isinstance(primary_pick, dict):
+        suggested_vendor = (
+            primary_pick.get("vendor")
+            or primary_pick.get("vendor_name")
+        )
+    elif isinstance(primary_pick, str):
+        suggested_vendor = primary_pick
+
+    db = SessionLocal()
+
+    try:
+        existing_record = (
+            db.query(models.AnalysisRecord)
+            .filter(models.AnalysisRecord.id == analysis_id)
+            .first()
+        )
+
+        if existing_record:
+            raise ValueError(
+                f"Analysis ID {analysis_id} is already registered."
+            )
+
+        analysis_record = models.AnalysisRecord(
+            id=analysis_id,
+            boq_file=boq_file_name or result.get("boq_file"),
+            vendor_names=vendor_names,
+            suggested_vendor=suggested_vendor,
+        )
+
+        db.add(analysis_record)
+        db.add(
+            models.AnalysisResultRecord(
+                analysis_id=analysis_id,
+                result_json=make_json_safe(result),
+            )
+        )
+        db.commit()
+
+        return analysis_id
+
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
+    except Exception:
+        db.rollback()
+        raise
+
+    finally:
+        db.close()
 
 
 def normalize_vendor_names(
@@ -413,6 +504,12 @@ async def analyze_bids(
                 vendor_files=vendor_paths,
             )
 
+            # Register this analysis for future approval/audit validation.
+            register_analysis(
+                result,
+                boq_file_name=boq_file.filename,
+            )
+
             return make_json_safe(result)
 
     except HTTPException:
@@ -494,6 +591,12 @@ async def analyze_text_bids(
 
             result["input_source"] = "gemini_pasted_text"
             result["text_extraction"] = extraction_summary
+
+            # Register this analysis for future approval/audit validation.
+            register_analysis(
+                result,
+                boq_file_name=boq_file.filename,
+            )
 
             return make_json_safe(result)
 

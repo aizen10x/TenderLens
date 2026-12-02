@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { USP1AnalysisResult } from './types';
 import UploadPage from './pages/UploadPage';
 import ComparisonPage from './pages/ComparisonPage';
@@ -7,6 +7,14 @@ import RecommendationPage from './pages/RecommendationPage';
 import ReviewPage from './pages/ReviewPage';
 
 type Page = 'upload' | 'comparison' | 'recommendation' | 'review';
+
+type AnalysisHistoryItem = {
+  analysis_id: string;
+  boq_file: string | null;
+  vendor_names: string[];
+  suggested_vendor: string | null;
+  created_at: string | null;
+};
 
 const tabs: { id: Page; label: string }[] = [
   { id: 'upload', label: '1. Upload' },
@@ -20,17 +28,84 @@ export default function App() {
   const [result, setResult] = useState<USP1AnalysisResult | null>(null);
   const [health, setHealth] = useState('checking...');
 
+  const [history, setHistory] = useState<AnalysisHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError('');
+
+    try {
+      const response = await fetch('/api/analyses');
+
+      if (!response.ok) {
+        throw new Error('Unable to load previous analyses.');
+      }
+
+      const data: AnalysisHistoryItem[] = await response.json();
+      setHistory(Array.isArray(data) ? data : []);
+    } catch (error) {
+      setHistoryError(
+        error instanceof Error ? error.message : 'History loading failed.',
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    fetch('http://127.0.0.1:8001/health')
+    fetch('/health')
       .then(async (response) => {
         if (!response.ok) {
           throw new Error('Backend unavailable');
         }
+
         const data = await response.json();
         setHealth(String(data.status ?? 'connected'));
       })
       .catch(() => setHealth('not reachable'));
-  }, []);
+
+    void loadHistory();
+  }, [loadHistory]);
+
+  const restoreAnalysis = async (analysisId: string) => {
+    setRestoringId(analysisId);
+    setHistoryError('');
+
+    try {
+      const response = await fetch(
+        `/api/analyses/${encodeURIComponent(analysisId)}`,
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(
+          errorData?.detail ?? 'Unable to restore this analysis.',
+        );
+      }
+
+      const restoredResult: USP1AnalysisResult = await response.json();
+
+      if (
+        restoredResult.analysis_id !== analysisId ||
+        !restoredResult.vendors ||
+        !restoredResult.recommendation
+      ) {
+        throw new Error('The saved analysis has an invalid result structure.');
+      }
+
+      setResult(restoredResult);
+      setPage('comparison');
+    } catch (error) {
+      setHistoryError(
+        error instanceof Error ? error.message : 'Analysis restoration failed.',
+      );
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-5xl p-6">
@@ -41,15 +116,89 @@ export default function App() {
       </p>
 
       <p className="mb-4 text-xs text-gray-500">
-        Backend: {health} | Data: {result ? 'Live USP1 analysis' : 'Awaiting analysis'}
+        Backend: {health} | Data:{' '}
+        {result ? 'Live USP1 analysis' : 'Awaiting analysis'}
       </p>
+
+      <section className="mb-6 rounded-lg border border-gray-200 bg-white p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-800">
+              Previous Analyses
+            </h2>
+            <p className="text-xs text-gray-500">
+              Restore a previously saved tender analysis.
+            </p>
+          </div>
+
+          <button
+            onClick={() => void loadHistory()}
+            disabled={historyLoading}
+            className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+          >
+            {historyLoading ? 'Refreshing...' : 'Refresh history'}
+          </button>
+        </div>
+
+        {historyError && (
+          <p className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">
+            {historyError}
+          </p>
+        )}
+
+        {historyLoading && history.length === 0 ? (
+          <p className="text-sm text-gray-500">Loading saved analyses...</p>
+        ) : history.length === 0 ? (
+          <p className="text-sm text-gray-500">
+            No previous analyses available yet.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {history.map((item) => (
+              <div
+                key={item.analysis_id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded border border-gray-200 p-3"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-gray-800">
+                    {item.boq_file || 'Untitled BOQ'}
+                  </p>
+
+                  <p className="text-xs text-gray-500">
+                    {item.vendor_names.length} vendors
+                    {item.suggested_vendor
+                      ? ` | Suggested: ${item.suggested_vendor}`
+                      : ''}
+                  </p>
+
+                  <p className="text-xs text-gray-400">
+                    {item.created_at
+                      ? new Date(item.created_at).toLocaleString()
+                      : 'Date unavailable'}
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => void restoreAnalysis(item.analysis_id)}
+                  disabled={restoringId !== null}
+                  className="rounded bg-blue-700 px-3 py-2 text-sm text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {restoringId === item.analysis_id
+                    ? 'Restoring...'
+                    : 'Restore analysis'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <nav className="mb-6 flex flex-wrap gap-2">
         {tabs.map((tab) => {
           const disabled =
-         (tab.id === 'comparison' && !result) ||
-         (tab.id === 'recommendation' && !result) ||
-         (tab.id === 'review' && !result);
+            (tab.id === 'comparison' && !result) ||
+            (tab.id === 'recommendation' && !result) ||
+            (tab.id === 'review' && !result);
 
           return (
             <button
@@ -73,6 +222,7 @@ export default function App() {
           onResult={(analysisResult) => {
             setResult(analysisResult);
             setPage('comparison');
+            void loadHistory();
           }}
         />
       )}
@@ -81,15 +231,13 @@ export default function App() {
         <ComparisonPage result={result} />
       )}
 
-      
-         {page === 'recommendation' && result && (
+      {page === 'recommendation' && result && (
         <RecommendationPage result={result} />
-        
       )}
+
       {page === 'review' && result && (
-  <ReviewPage result={result} />
-)}
-      
+        <ReviewPage result={result} />
+      )}
     </div>
   );
 }

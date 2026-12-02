@@ -107,6 +107,8 @@ def test_analyze_text_processes_three_vendors(monkeypatch):
     vendors = sample_vendors()
     extraction_calls = []
 
+    analysis_id = "e54446f6-6c13-44b5-9ed0-852431da5b85"
+
     def fake_extract_quotation_text(quotation_text):
         extraction_calls.append(quotation_text)
 
@@ -139,6 +141,7 @@ def test_analyze_text_processes_three_vendors(monkeypatch):
         pipeline_calls.append(vendor_data)
 
         return {
+            "analysis_id": analysis_id,
             "boq_file": boq_file_name,
             "vendor_count": len(vendor_data),
             "vendors": {
@@ -150,6 +153,15 @@ def test_analyze_text_processes_three_vendors(monkeypatch):
             "bid_similarity_analysis": {},
         }
 
+    registration_calls = []
+
+    def fake_register_analysis(result, boq_file_name=None):
+        registration_calls.append({
+            "analysis_id": result["analysis_id"],
+            "boq_file_name": boq_file_name,
+            "vendor_names": list(result["vendors"].keys()),
+        })
+
     monkeypatch.setattr(
         main,
         "extract_quotation_text",
@@ -160,6 +172,12 @@ def test_analyze_text_processes_three_vendors(monkeypatch):
         main,
         "run_usp1_from_data",
         fake_run_usp1_from_data,
+    )
+
+    monkeypatch.setattr(
+        main,
+        "register_analysis",
+        fake_register_analysis,
     )
 
     with BOQ_FILE.open("rb") as boq:
@@ -182,7 +200,9 @@ def test_analyze_text_processes_three_vendors(monkeypatch):
 
     result = response.json()
 
+    assert result["analysis_id"] == analysis_id
     assert result["vendor_count"] == 3
+
     assert set(result["vendors"].keys()) == {
         "Vendor A",
         "Vendor B",
@@ -196,3 +216,12 @@ def test_analyze_text_processes_three_vendors(monkeypatch):
     assert result["text_extraction"]["Vendor A"]["item_count"] == 1
     assert result["text_extraction"]["Vendor B"]["item_count"] == 1
     assert result["text_extraction"]["Vendor C"]["item_count"] == 1
+
+    assert len(registration_calls) == 1
+    assert registration_calls[0]["analysis_id"] == analysis_id
+    assert registration_calls[0]["boq_file_name"] == "boq.csv"
+    assert registration_calls[0]["vendor_names"] == [
+        "Vendor A",
+        "Vendor B",
+        "Vendor C",
+    ]

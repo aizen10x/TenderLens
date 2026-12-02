@@ -1,15 +1,34 @@
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { USP1AnalysisResult } from '../types';
 import { inr } from '../format';
 
 type AuditEntry = {
-  time: string;
+  id: number;
+  decision_id: number;
   action: string;
-  suggested: string;
-  chosen: string;
-  status: string;
-  reason: string;
+  suggested_vendor: string | null;
+  previous_vendor: string | null;
+  new_vendor: string;
+  decision_maker: string;
+  reason: string | null;
+  created_at: string;
+};
+
+type ApprovalHistory = {
+  analysis_id: string;
+  decision_count: number;
+  decisions: Array<{
+    id: number;
+    suggested_vendor: string | null;
+    chosen_vendor: string;
+    decision_status: string;
+    decision_maker: string;
+    reason: string | null;
+    created_at: string;
+  }>;
+  audit_count: number;
+  audit_history: AuditEntry[];
 };
 
 export default function ReviewPage({
@@ -30,11 +49,60 @@ export default function ReviewPage({
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   const clarificationDrafts = Object.entries(fix.vendors)
     .filter(([, vendor]) => vendor.clarification_draft);
 
-  function decide(kind: 'approved' | 'overridden') {
+  const loadAuditHistory = useCallback(async () => {
+    if (!result.analysis_id) {
+      setAudit([]);
+      setLoadingHistory(false);
+      setMessage('Analysis ID is missing. Please run the analysis again.');
+      return;
+    }
+
+    setLoadingHistory(true);
+
+    try {
+      const response = await fetch(
+        `/api/approvals/${encodeURIComponent(result.analysis_id)}`,
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || 'Could not load approval history.',
+        );
+      }
+
+      const history = data as ApprovalHistory;
+      setAudit(history.audit_history || []);
+    } catch (error) {
+      setAudit([]);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not load approval history.',
+      );
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [result.analysis_id]);
+
+  useEffect(() => {
+    setChosen(suggested || vendors[0] || '');
+    setName('');
+    setReason('');
+    setMessage('');
+    setAudit([]);
+
+    void loadAuditHistory();
+  }, [result.analysis_id, loadAuditHistory]);
+
+  async function decide(kind: 'approved' | 'overridden') {
     if (!name.trim()) {
       setMessage('Your name is required.');
       return;
@@ -45,15 +113,15 @@ export default function ReviewPage({
       return;
     }
 
+    if (kind === 'approved' && !suggested) {
+      setMessage('There is no system recommendation to approve.');
+      return;
+    }
+
     if (kind === 'approved' && chosen !== suggested) {
       setMessage(
         'Approve is only for the suggested vendor. Use Override instead.',
       );
-      return;
-    }
-
-    if (kind === 'approved' && !suggested) {
-      setMessage('There is no system recommendation to approve.');
       return;
     }
 
@@ -62,19 +130,52 @@ export default function ReviewPage({
       return;
     }
 
-    const entry: AuditEntry = {
-      time: new Date().toLocaleString('en-IN'),
-      action: `Award decision by ${name.trim()}`,
-      suggested: suggested || 'No recommendation',
-      chosen,
-      status: kind,
-      reason: reason.trim(),
-    };
+    if (!result.analysis_id) {
+      setMessage('Analysis ID is missing. Please run the analysis again.');
+      return;
+    }
 
-    setAudit((previous) => [entry, ...previous]);
-    setMessage(
-      `Saved locally: ${kind} — Vendor ${chosen.toUpperCase()}`,
-    );
+    setSaving(true);
+    setMessage('');
+
+    try {
+      const response = await fetch('/api/approvals', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          analysis_id: result.analysis_id,
+          suggested_vendor: suggested || null,
+          chosen_vendor: chosen,
+          decision_status: kind === 'approved' ? 'APPROVED' : 'OVERRIDDEN',
+          decision_maker: name.trim(),
+          reason: reason.trim() || null,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || 'Could not save the award decision.',
+        );
+      }
+
+      setMessage(
+        `Successfully saved ${kind} decision for ${chosen}.`,
+      );
+
+      await loadAuditHistory();
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not save the award decision.',
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -121,7 +222,7 @@ export default function ReviewPage({
 
         <div className="mt-3 space-y-3 text-sm">
           <div className="flex justify-between gap-3">
-            <span>Vendor quotations analyzed</span>
+            <span>Vendors analyzed</span>
             <strong>{result.vendor_count}</strong>
           </div>
 
@@ -207,6 +308,7 @@ export default function ReviewPage({
               setChosen(event.target.value);
               setMessage('');
             }}
+            disabled={saving || vendors.length === 0}
           >
             {vendors.map((vendor) => (
               <option key={vendor} value={vendor}>
@@ -220,6 +322,7 @@ export default function ReviewPage({
             placeholder="Your name"
             value={name}
             onChange={(event) => setName(event.target.value)}
+            disabled={saving}
           />
 
           <textarea
@@ -227,22 +330,24 @@ export default function ReviewPage({
             placeholder="Reason (mandatory if you override)"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
+            disabled={saving}
           />
 
           <div className="flex flex-wrap gap-3">
             <button
-              onClick={() => decide('approved')}
-              disabled={!suggested}
+              onClick={() => void decide('approved')}
+              disabled={!suggested || saving}
               className="rounded-lg bg-green-700 px-4 py-2 text-sm text-white disabled:opacity-40"
             >
-              Approve suggestion
+              {saving ? 'Saving...' : 'Approve suggestion'}
             </button>
 
             <button
-              onClick={() => decide('overridden')}
-              className="rounded-lg bg-orange-600 px-4 py-2 text-sm text-white"
+              onClick={() => void decide('overridden')}
+              disabled={saving || vendors.length === 0}
+              className="rounded-lg bg-orange-600 px-4 py-2 text-sm text-white disabled:opacity-40"
             >
-              Override recommendation
+              {saving ? 'Saving...' : 'Override recommendation'}
             </button>
           </div>
 
@@ -255,26 +360,54 @@ export default function ReviewPage({
       </section>
 
       <section className="rounded-lg border p-4">
-        <h2 className="text-lg font-bold">Audit history</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">Audit history</h2>
 
-        {audit.length === 0 ? (
+          <button
+            type="button"
+            onClick={() => void loadAuditHistory()}
+            disabled={loadingHistory}
+            className="rounded border px-3 py-1.5 text-xs disabled:opacity-40"
+          >
+            {loadingHistory ? 'Refreshing...' : 'Refresh history'}
+          </button>
+        </div>
+
+        {loadingHistory ? (
+          <p className="mt-3 text-sm text-gray-500">
+            Loading saved decisions...
+          </p>
+        ) : audit.length === 0 ? (
           <p className="mt-2 text-sm text-gray-500">
-            No decisions recorded in this session yet.
+            No decisions recorded for this analysis yet.
           </p>
         ) : (
           <div className="mt-3 space-y-3">
-            {audit.map((entry, index) => (
+            {audit.map((entry) => (
               <div
-                key={`${entry.time}-${index}`}
+                key={entry.id}
                 className="rounded-lg border bg-gray-50 p-3 text-sm"
               >
                 <p className="font-semibold">
-                  {entry.status.toUpperCase()}
+                  {entry.action}
                 </p>
-                <p>Time: {entry.time}</p>
-                <p>Decision maker: {entry.action}</p>
-                <p>Suggested: {entry.suggested}</p>
-                <p>Chosen: {entry.chosen}</p>
+
+                <p>
+                  Time: {new Date(entry.created_at).toLocaleString('en-IN')}
+                </p>
+
+                <p>Decision maker: {entry.decision_maker}</p>
+
+                <p>
+                  Suggested: {entry.suggested_vendor || 'No recommendation'}
+                </p>
+
+                <p>
+                  Previous vendor: {entry.previous_vendor || 'None'}
+                </p>
+
+                <p>Chosen: {entry.new_vendor}</p>
+
                 <p>Reason: {entry.reason || 'Not provided'}</p>
               </div>
             ))}
@@ -282,11 +415,11 @@ export default function ReviewPage({
         )}
       </section>
 
-      <p className="rounded-lg border bg-yellow-50 p-3 text-xs text-yellow-900">
-        Important: Decisions and audit history are currently stored only
-        in frontend session state. They are not permanently saved to
-        the backend database. Do not treat this as a finalized,
-        persistent approval record.
+      <p className="rounded-lg border bg-green-50 p-3 text-xs text-green-900">
+        Decisions and audit history are saved to the TenderLens backend
+        database. They remain associated with this analysis and can be
+        retrieved after refreshing the page. Final award responsibility
+        remains with the authorized decision maker.
       </p>
     </div>
   );
