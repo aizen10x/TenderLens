@@ -32,3 +32,46 @@ export async function analyzeBids(
 
   return (await response.json()) as USP1AnalysisResult;
 }
+
+export interface WhatIfScenarioResult {
+  analysis_id: string;
+  scenario_type: string;
+  hypothetical: boolean;
+  vendor: string;
+  price_reduction: number;
+  original_quoted_price: number;
+  simulated_quoted_price: number;
+  original_primary_pick: string | null;
+  simulated_primary_pick: string | null;
+  recommendation_changed: boolean;
+  disclaimer: string;
+}
+
+export async function simulatePriceReduction(
+  analysisId: string,
+  vendorName: string,
+  reduction: number,
+): Promise<WhatIfScenarioResult> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/analyses/${analysisId}/what-if/price-reduction`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        vendor_name: vendorName,
+        reduction,
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(
+      error.detail || 'Unable to run What-If simulation.',
+    );
+  }
+
+  return (await response.json()) as WhatIfScenarioResult;
+}

@@ -6,6 +6,9 @@ import type {
   FixToWinVendor,
 } from '../types';
 import { inr } from '../format';
+import { useState } from 'react';
+import { simulatePriceReduction } from '../services/analysisApi';
+import type { WhatIfScenarioResult } from '../services/analysisApi';
 
 const statusLabel: Record<string, string> = {
   RECOMMENDED: 'Recommended',
@@ -331,6 +334,51 @@ export default function RecommendationPage({
   const rec = result.recommendation;
   const fix = result.fix_to_win;
 
+  const [selectedVendor, setSelectedVendor] = useState(
+    rec.primary_pick?.vendor ?? Object.keys(result.vendors)[0] ?? '',
+  );
+
+  const [reduction, setReduction] = useState('');
+  const [scenario, setScenario] = useState<WhatIfScenarioResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleWhatIfSimulation() {
+    const amount = Number(reduction);
+
+    if (!selectedVendor) {
+      setError('Please select a vendor.');
+      return;
+    }
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError('Enter a valid price reduction greater than zero.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    setScenario(null);
+
+    try {
+      const response = await simulatePriceReduction(
+        result.analysis_id,
+        selectedVendor,
+        amount,
+      );
+
+      setScenario(response);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to run What-If simulation.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <header>
@@ -367,7 +415,131 @@ export default function RecommendationPage({
 
       <section className="rounded-lg border bg-white p-4">
         <h2 className="font-bold">Decision confidence and price gap</h2>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        
+      {/* WHAT-IF PRICE REDUCTION SIMULATOR */}
+      <section className="space-y-4 rounded-xl border border-blue-200 bg-white p-5">
+        <div>
+          <h2 className="text-xl font-bold">What-If Simulator</h2>
+          <p className="mt-1 text-sm text-gray-500">
+            Simulate a hypothetical vendor price reduction and see whether
+            the award recommendation changes.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-2 block text-sm font-semibold">
+              Select vendor
+            </label>
+            <select
+              value={selectedVendor}
+              onChange={(event) => {
+                setSelectedVendor(event.target.value);
+                setScenario(null);
+                setError('');
+              }}
+              className="w-full rounded-lg border p-3 text-sm"
+            >
+              {Object.keys(result.vendors).map((vendor) => (
+                <option key={vendor} value={vendor}>
+                  {vendor}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-semibold">
+              Hypothetical price reduction (₹)
+            </label>
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={reduction}
+              onChange={(event) => {
+                setReduction(event.target.value);
+                setScenario(null);
+                setError('');
+              }}
+              placeholder="Example: 2000"
+              className="w-full rounded-lg border p-3 text-sm"
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleWhatIfSimulation}
+          disabled={loading || !selectedVendor}
+          className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {loading ? 'Simulating...' : 'Run What-If Simulation'}
+        </button>
+
+        {error && (
+          <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {error}
+          </p>
+        )}
+
+        {scenario && (
+          <div className="space-y-4 rounded-lg border bg-gray-50 p-4">
+            <div>
+              <h3 className="font-bold">Simulation Results</h3>
+              <p className="mt-1 text-xs text-gray-500">
+                Hypothetical scenario only — saved analysis is unchanged.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-lg bg-white p-3">
+                <p className="text-xs text-gray-500">Original recommendation</p>
+                <p className="mt-1 font-bold">
+                  {scenario.original_primary_pick ?? 'No recommendation'}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-white p-3">
+                <p className="text-xs text-gray-500">Simulated recommendation</p>
+                <p className="mt-1 font-bold text-blue-700">
+                  {scenario.simulated_primary_pick ?? 'No recommendation'}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-white p-3">
+                <p className="text-xs text-gray-500">Original quoted price</p>
+                <p className="mt-1 font-semibold">
+                  {inr(scenario.original_quoted_price)}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-white p-3">
+                <p className="text-xs text-gray-500">Simulated quoted price</p>
+                <p className="mt-1 font-semibold">
+                  {inr(scenario.simulated_quoted_price)}
+                </p>
+              </div>
+            </div>
+
+            <p className={`rounded-lg p-3 text-sm font-semibold ${
+              scenario.recommendation_changed
+                ? 'bg-green-100 text-green-800'
+                : 'bg-blue-100 text-blue-800'
+            }`}>
+              {scenario.recommendation_changed
+                ? 'The award recommendation has changed in this scenario.'
+                : 'The award recommendation remains unchanged in this scenario.'}
+            </p>
+
+            <p className="text-xs leading-relaxed text-gray-600">
+              {scenario.disclaimer}
+            </p>
+          </div>
+        )}
+      </section>
+      
+    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded bg-gray-50 p-3">
             <p className="text-xs text-gray-500">Lead margin</p>
             <p className="font-semibold">

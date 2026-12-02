@@ -1,35 +1,12 @@
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { USP1AnalysisResult } from '../types';
 import { inr } from '../format';
-
-type AuditEntry = {
-  id: number;
-  decision_id: number;
-  action: string;
-  suggested_vendor: string | null;
-  previous_vendor: string | null;
-  new_vendor: string;
-  decision_maker: string;
-  reason: string | null;
-  created_at: string;
-};
-
-type ApprovalHistory = {
-  analysis_id: string;
-  decision_count: number;
-  decisions: Array<{
-    id: number;
-    suggested_vendor: string | null;
-    chosen_vendor: string;
-    decision_status: string;
-    decision_maker: string;
-    reason: string | null;
-    created_at: string;
-  }>;
-  audit_count: number;
-  audit_history: AuditEntry[];
-};
+import {
+  getAuditHistory,
+  saveAwardDecision,
+  type AuditEvent,
+} from '../services/auditApi';
 
 export default function ReviewPage({
   result,
@@ -48,64 +25,37 @@ export default function ReviewPage({
   const [name, setName] = useState('');
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
-  const [audit, setAudit] = useState<AuditEntry[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [audit, setAudit] = useState<AuditEvent[]>([]);
+ const [loadingHistory, setLoadingHistory] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   const clarificationDrafts = Object.entries(fix.vendors)
     .filter(([, vendor]) => vendor.clarification_draft);
 
-  const loadAuditHistory = useCallback(async () => {
-    if (!result.analysis_id) {
-      setAudit([]);
-      setLoadingHistory(false);
-      setMessage('Analysis ID is missing. Please run the analysis again.');
-      return;
-    }
-
-    setLoadingHistory(true);
-
+  async function loadAuditHistory() {
     try {
-      const response = await fetch(
-        `/api/approvals/${encodeURIComponent(result.analysis_id)}`,
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.detail || 'Could not load approval history.',
-        );
-      }
-
-      const history = data as ApprovalHistory;
-      setAudit(history.audit_history || []);
+      setLoadingHistory(true);
+      const history = await getAuditHistory(result.analysis_id);
+      setAudit(history.events);
     } catch (error) {
-      setAudit([]);
       setMessage(
         error instanceof Error
           ? error.message
-          : 'Could not load approval history.',
+          : 'Unable to load audit history.',
       );
     } finally {
       setLoadingHistory(false);
     }
-  }, [result.analysis_id]);
+  }
 
   useEffect(() => {
-    setChosen(suggested || vendors[0] || '');
-    setName('');
-    setReason('');
-    setMessage('');
-    setAudit([]);
-
-    void loadAuditHistory();
-  }, [result.analysis_id, loadAuditHistory]);
-
-  async function decide(kind: 'approved' | 'overridden') {
-    if (!name.trim()) {
-      setMessage('Your name is required.');
-      return;
+  void loadAuditHistory();
+  }, [result.analysis_id]);
+async function decide(kind: 'approved' | 'overridden') {
+  if (!name.trim()) {
+  setMessage('Your name is required.');
+    return;
     }
 
     if (!chosen) {
@@ -139,28 +89,12 @@ export default function ReviewPage({
     setMessage('');
 
     try {
-      const response = await fetch('/api/approvals', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          analysis_id: result.analysis_id,
-          suggested_vendor: suggested || null,
-          chosen_vendor: chosen,
-          decision_status: kind === 'approved' ? 'APPROVED' : 'OVERRIDDEN',
-          decision_maker: name.trim(),
-          reason: reason.trim() || null,
-        }),
+      await saveAwardDecision(result.analysis_id, {
+        decision_maker: name.trim(),
+        chosen_vendor: chosen,
+        status: kind,
+        reason: reason.trim(),
       });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.detail || 'Could not save the award decision.',
-        );
-      }
 
       setMessage(
         `Successfully saved ${kind} decision for ${chosen}.`,
@@ -177,6 +111,43 @@ export default function ReviewPage({
       setSaving(false);
     }
   }
+async function downloadReport() {
+    try {
+      setDownloading(true);
+      setMessage('');
+
+      const response = await fetch(
+        `http://127.0.0.1:8001/api/analyses/${encodeURIComponent(result.analysis_id)}/report`
+      );
+
+      if (!response.ok) {
+        throw new Error('Unable to generate procurement report.');
+      }
+
+      const blob = await response.blob();
+      const downloadUrl = window.URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = `TenderLens_Report_${result.analysis_id}.pdf`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      window.URL.revokeObjectURL(downloadUrl);
+
+      setMessage('Procurement report downloaded successfully.');
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'PDF download failed.'
+      );
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -185,6 +156,18 @@ export default function ReviewPage({
         <p className="mt-1 text-sm text-gray-500">
           Review the system recommendation, evidence and clarification
           requirements before making the final award decision.
+        </p>
+        <p className="mt-2 text-xs text-gray-500">
+
+<button
+  onClick={downloadReport}
+  disabled={downloading}
+  className="mt-4 rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+>
+  {downloading ? 'Generating PDF...' : 'Download Procurement Report (PDF)'}
+</button>
+
+          Analysis ID: {result.analysis_id}
         </p>
       </header>
 
@@ -260,9 +243,7 @@ export default function ReviewPage({
       </section>
 
       <section className="rounded-lg border p-4">
-        <h2 className="text-lg font-bold">
-          Clarification drafts
-        </h2>
+        <h2 className="text-lg font-bold">Clarification drafts</h2>
 
         <p className="mt-1 text-xs text-gray-500">
           Review, edit and send these messages yourself. Nothing is
@@ -276,9 +257,7 @@ export default function ReviewPage({
         ) : (
           clarificationDrafts.map(([vendor, data]) => (
             <div key={vendor} className="mt-4">
-              <h3 className="mb-2 font-semibold">
-                {vendor}
-              </h3>
+              <h3 className="mb-2 font-semibold">{vendor}</h3>
 
               <textarea
                 className="min-h-32 w-full rounded-lg border p-3 text-sm"
@@ -389,25 +368,16 @@ export default function ReviewPage({
                 className="rounded-lg border bg-gray-50 p-3 text-sm"
               >
                 <p className="font-semibold">
-                  {entry.action}
+                  {entry.status.toUpperCase()}
                 </p>
-
                 <p>
                   Time: {new Date(entry.created_at).toLocaleString('en-IN')}
                 </p>
-
                 <p>Decision maker: {entry.decision_maker}</p>
-
                 <p>
-                  Suggested: {entry.suggested_vendor || 'No recommendation'}
+                  Suggested: {entry.suggested_vendor ?? 'No recommendation'}
                 </p>
-
-                <p>
-                  Previous vendor: {entry.previous_vendor || 'None'}
-                </p>
-
-                <p>Chosen: {entry.new_vendor}</p>
-
+                <p>Chosen: {entry.chosen_vendor}</p>
                 <p>Reason: {entry.reason || 'Not provided'}</p>
               </div>
             ))}
@@ -415,11 +385,10 @@ export default function ReviewPage({
         )}
       </section>
 
-      <p className="rounded-lg border bg-green-50 p-3 text-xs text-green-900">
-        Decisions and audit history are saved to the TenderLens backend
-        database. They remain associated with this analysis and can be
-        retrieved after refreshing the page. Final award responsibility
-        remains with the authorized decision maker.
+      <p className="rounded-lg border bg-yellow-50 p-3 text-xs text-yellow-900">
+        Decisions are stored in the TenderLens backend database and
+        linked to this analysis. The decision maker name is entered
+        manually and is not verified through user authentication.
       </p>
     </div>
   );

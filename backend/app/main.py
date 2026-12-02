@@ -6,7 +6,21 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import uuid
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from pydantic import BaseModel
@@ -19,6 +33,10 @@ from backend.app.api.analysis_history import router as analysis_history_router
 
 from backend.app.core.pipeline import run_usp1, run_usp1_from_data
 from backend.app.core.ingest import load_tabular_file
+from backend.app.core.what_if import (
+    simulate_price_reduction,
+    WhatIfError,
+)
 from backend.app.core.text_extraction import (
     extract_quotation_text,
     TextExtractionError,
@@ -41,6 +59,14 @@ class TenderCreate(BaseModel):
 class TextExtractionRequest(BaseModel):
     quotation_text: str
 
+class AwardDecisionRequest(BaseModel):
+    decision_maker: str
+    chosen_vendor: str
+    status: str
+    reason: str = ""
+class WhatIfPriceReductionRequest(BaseModel):
+    vendor_name: str
+    reduction: float
 
 app = FastAPI(
     title="TenderLens API",
@@ -466,13 +492,14 @@ async def analyze_bids(
     vendor_files: list[UploadFile] = File(...),
     vendor_names: str | None = Form(default=None),
 ):
-
     try:
         if not vendor_files:
             raise HTTPException(
                 status_code=400,
-                detail="Upload at least one vendor quotation file.",
+                detail="Upload at least one vendor quotation."
             )
+
+
 
         cleaned_names = normalize_vendor_names(
             vendor_names,
@@ -510,7 +537,32 @@ async def analyze_bids(
                 boq_file_name=boq_file.filename,
             )
 
-            return make_json_safe(result)
+            safe_result = make_json_safe(result)
+            analysis_id = str(uuid.uuid4())
+
+            db = SessionLocal()
+
+            try:
+                analysis_record = models.AnalysisRun(
+                    id=analysis_id,
+                    boq_file=boq_path.name,
+                    vendor_count=len(vendor_paths),
+                    result_json=json.dumps(
+                        safe_result,
+                        ensure_ascii=False,
+                    ),
+                )
+
+                db.add(analysis_record)
+                db.commit()
+
+            finally:
+                db.close()
+
+            return {
+                **safe_result,
+                "analysis_id": analysis_id,
+            }
 
     except HTTPException:
         raise
@@ -534,13 +586,14 @@ async def analyze_bids(
             await vendor_file.close()
 
 
+
+
 @app.post("/api/analyze-text")
 async def analyze_text_bids(
     boq_file: UploadFile = File(...),
     vendor_texts: str = Form(...),
     vendor_names: str | None = Form(default=None),
 ):
-
     try:
         parsed_vendors = parse_vendor_text_payload(
             vendor_texts,
@@ -592,7 +645,6 @@ async def analyze_text_bids(
             result["input_source"] = "gemini_pasted_text"
             result["text_extraction"] = extraction_summary
 
-            # Register this analysis for future approval/audit validation.
             register_analysis(
                 result,
                 boq_file_name=boq_file.filename,
@@ -623,6 +675,114 @@ async def analyze_text_bids(
 
     finally:
         await boq_file.close()
+
+
+@app.post("/api/analyses/{analysis_id}/decisions")
+def save_award_decision(
+    analysis_id: str,
+    request: AwardDecisionRequest,
+):
+    db = SessionLocal()
+
+    try:
+        analysis = db.query(models.AnalysisRun).filter(
+            models.AnalysisRun.id == analysis_id
+        ).first()
+
+        if not analysis:
+            raise HTTPException(
+                status_code=404,
+                detail="Analysis not found.",
+            )
+
+        status = request.status.strip().lower()
+
+        if status not in {"approved", "overridden"}:
+            raise HTTPException(
+                status_code=400,
+                detail="Status must be approved or overridden.",
+            )
+
+        if not request.decision_maker.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Decision maker name is required.",
+            )
+
+        if not request.chosen_vendor.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Chosen vendor is required.",
+            )
+
+        if status == "overridden" and not request.reason.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Override reason is required.",
+            )
+
+        analysis_result = json.loads(analysis.result_json)
+
+        if request.chosen_vendor not in analysis_result.get("vendors", {}):
+            raise HTTPException(
+                status_code=400,
+                detail="Chosen vendor does not belong to this analysis.",
+            )
+
+        suggested_vendor = (
+            analysis_result.get("recommendation", {})
+            .get("primary_pick", {})
+        )
+
+        suggested_vendor = (
+            suggested_vendor.get("vendor")
+            if suggested_vendor
+            else None
+        )
+
+        if status == "approved" and (
+            not suggested_vendor
+            or request.chosen_vendor != suggested_vendor
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Only the system-recommended vendor can be approved. "
+                    "Use override instead."
+                ),
+            )
+
+        event = models.AuditEvent(
+            analysis_id=analysis_id,
+            decision_maker=request.decision_maker.strip(),
+            suggested_vendor=suggested_vendor,
+            chosen_vendor=request.chosen_vendor.strip(),
+            status=status,
+            reason=request.reason.strip(),
+        )
+
+        db.add(event)
+        db.commit()
+        db.refresh(event)
+
+        return {
+            "message": "Award decision saved successfully.",
+            "id": event.id,
+            "analysis_id": event.analysis_id,
+            "decision_maker": event.decision_maker,
+            "suggested_vendor": event.suggested_vendor,
+            "chosen_vendor": event.chosen_vendor,
+            "status": event.status,
+            "reason": event.reason,
+            "created_at": event.created_at.isoformat(),
+        }
+
+    finally:
+        db.close()
+
+
+
+
 
 
 @app.get("/tenders")

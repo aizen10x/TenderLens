@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     JSON,
+
 )
 
 from backend.app.db import Base
@@ -105,3 +106,33 @@ class AuditLog(Base):
         nullable=False,
         default=datetime.utcnow,
     )
+
+class AnalysisRun(Base):
+    __tablename__ = "analysis_runs"
+
+    id = Column(String(36), primary_key=True, index=True)
+    boq_file = Column(String(255), nullable=False)
+    vendor_count = Column(Integer, nullable=False)
+    result_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    analysis_id = Column(
+        String(36),
+        ForeignKey("analysis_runs.id"),
+        nullable=False,
+        index=True,
+    )
+
+    decision_maker = Column(String(255), nullable=False)
+    suggested_vendor = Column(String(255), nullable=True)
+    chosen_vendor = Column(String(255), nullable=False)
+    status = Column(String(30), nullable=False)
+    reason = Column(Text, nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

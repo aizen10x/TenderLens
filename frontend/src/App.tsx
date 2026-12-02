@@ -7,7 +7,6 @@ import RecommendationPage from './pages/RecommendationPage';
 import ReviewPage from './pages/ReviewPage';
 
 type Page = 'upload' | 'comparison' | 'recommendation' | 'review';
-
 type AnalysisHistoryItem = {
   analysis_id: string;
   boq_file: string | null;
@@ -15,6 +14,10 @@ type AnalysisHistoryItem = {
   suggested_vendor: string | null;
   created_at: string | null;
 };
+
+const API_BASE_URL = 'http://127.0.0.1:8001';
+const STORAGE_KEY = 'tenderlens_last_analysis_id';
+
 
 const tabs: { id: Page; label: string }[] = [
   { id: 'upload', label: '1. Upload' },
@@ -27,6 +30,7 @@ export default function App() {
   const [page, setPage] = useState<Page>('upload');
   const [result, setResult] = useState<USP1AnalysisResult | null>(null);
   const [health, setHealth] = useState('checking...');
+  const [restoring, setRestoring] = useState(true);
 
   const [history, setHistory] = useState<AnalysisHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -56,8 +60,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetch('/health')
-      .then(async (response) => {
+fetch('http://127.0.0.1:8001/health')
+    .then(async (response) => {
         if (!response.ok) {
           throw new Error('Backend unavailable');
         }
@@ -107,6 +111,39 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    const restoreAnalysis = async () => {
+      const savedAnalysisId = localStorage.getItem(STORAGE_KEY);
+
+      if (!savedAnalysisId) {
+        setRestoring(false);
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/analyses/${encodeURIComponent(savedAnalysisId)}`
+        );
+
+        if (!response.ok) {
+          throw new Error('Could not restore saved analysis');
+        }
+
+        const savedResult: USP1AnalysisResult = await response.json();
+
+        setResult(savedResult);
+        setPage('review');
+      } catch (error) {
+        console.error('Analysis restoration failed:', error);
+        setHealth('analysis restoration failed');
+      } finally {
+        setRestoring(false);
+      }
+    };
+
+    restoreAnalysis();
+  }, []);
+
   return (
     <div className="mx-auto max-w-5xl p-6">
       <h1 className="text-2xl font-bold text-blue-700">TenderLens</h1>
@@ -116,8 +153,7 @@ export default function App() {
       </p>
 
       <p className="mb-4 text-xs text-gray-500">
-        Backend: {health} | Data:{' '}
-        {result ? 'Live USP1 analysis' : 'Awaiting analysis'}
+            Backend: {health} | Data: {restoring ? 'Restoring saved analysis...' : result ? 'Live USP1 analysis' : 'Awaiting analysis'}
       </p>
 
       <section className="mb-6 rounded-lg border border-gray-200 bg-white p-4">
@@ -203,7 +239,7 @@ export default function App() {
           return (
             <button
               key={tab.id}
-              disabled={disabled}
+              disabled={disabled || restoring}
               onClick={() => setPage(tab.id)}
               className={`rounded px-3 py-2 text-sm ${
                 page === tab.id
@@ -217,10 +253,17 @@ export default function App() {
         })}
       </nav>
 
-      {page === 'upload' && (
+      {restoring && (
+        <p className="mb-4 text-sm text-blue-700">
+          Restoring your previous TenderLens analysis...
+        </p>
+      )}
+
+      {!restoring && page === 'upload' && (
         <UploadPage
           onResult={(analysisResult) => {
             setResult(analysisResult);
+            localStorage.setItem(STORAGE_KEY, analysisResult.analysis_id);
             setPage('comparison');
             void loadHistory();
           }}
