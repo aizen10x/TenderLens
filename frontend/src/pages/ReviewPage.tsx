@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import type { USP1AnalysisResult } from '../types';
 import { inr } from '../format';
@@ -7,6 +6,7 @@ import {
   saveAwardDecision,
   type AuditEvent,
 } from '../services/auditApi';
+import { downloadComparativeReport } from '../services/reportApi';
 
 export default function ReviewPage({
   result,
@@ -26,7 +26,7 @@ export default function ReviewPage({
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const [audit, setAudit] = useState<AuditEvent[]>([]);
- const [loadingHistory, setLoadingHistory] = useState(true);
+  const [loadingHistory, setLoadingHistory] = useState(true);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
@@ -50,12 +50,13 @@ export default function ReviewPage({
   }
 
   useEffect(() => {
-  void loadAuditHistory();
+    void loadAuditHistory();
   }, [result.analysis_id]);
-async function decide(kind: 'approved' | 'overridden') {
-  if (!name.trim()) {
-  setMessage('Your name is required.');
-    return;
+
+  async function decide(kind: 'approved' | 'overridden') {
+    if (!name.trim()) {
+      setMessage('Your name is required.');
+      return;
     }
 
     if (!chosen) {
@@ -111,38 +112,25 @@ async function decide(kind: 'approved' | 'overridden') {
       setSaving(false);
     }
   }
-async function downloadReport() {
+
+  async function downloadReport() {
+    if (!result.analysis_id) {
+      setMessage('Analysis ID is missing. Please run the analysis again.');
+      return;
+    }
+
     try {
       setDownloading(true);
       setMessage('');
 
-      const response = await fetch(
-        `http://127.0.0.1:8001/api/analyses/${encodeURIComponent(result.analysis_id)}/report`
-      );
+      await downloadComparativeReport(result.analysis_id);
 
-      if (!response.ok) {
-        throw new Error('Unable to generate procurement report.');
-      }
-
-      const blob = await response.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
-
-      const link = document.createElement('a');
-      link.href = downloadUrl;
-      link.download = `TenderLens_Report_${result.analysis_id}.pdf`;
-
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      window.URL.revokeObjectURL(downloadUrl);
-
-      setMessage('Procurement report downloaded successfully.');
+      setMessage('Comparative report downloaded successfully.');
     } catch (error) {
       setMessage(
         error instanceof Error
           ? error.message
-          : 'PDF download failed.'
+          : 'PDF download failed.',
       );
     } finally {
       setDownloading(false);
@@ -153,21 +141,27 @@ async function downloadReport() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-bold">Review and Approve</h1>
+
         <p className="mt-1 text-sm text-gray-500">
           Review the system recommendation, evidence and clarification
           requirements before making the final award decision.
         </p>
+
         <p className="mt-2 text-xs text-gray-500">
+          <button
+            type="button"
+            onClick={() => void downloadReport()}
+            disabled={downloading || !result.analysis_id}
+            className="mt-4 rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {downloading
+              ? 'Generating PDF...'
+              : 'Download Comparative Report (PDF)'}
+          </button>
 
-<button
-  onClick={downloadReport}
-  disabled={downloading}
-  className="mt-4 rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
->
-  {downloading ? 'Generating PDF...' : 'Download Procurement Report (PDF)'}
-</button>
-
-          Analysis ID: {result.analysis_id}
+          <span className="mt-2 block">
+            Analysis ID: {result.analysis_id}
+          </span>
         </p>
       </header>
 
@@ -183,12 +177,14 @@ async function downloadReport() {
             <p className="mt-2 text-lg font-bold">
               {rec.primary_pick.vendor}
             </p>
+
             <p className="text-sm">
               Recommended leveled base price:{' '}
               <strong>
                 {inr(rec.primary_pick.leveled_base)}
               </strong>
             </p>
+
             <p className="mt-2 text-sm text-gray-700">
               {rec.primary_pick.reason}
             </p>
@@ -314,6 +310,7 @@ async function downloadReport() {
 
           <div className="flex flex-wrap gap-3">
             <button
+              type="button"
               onClick={() => void decide('approved')}
               disabled={!suggested || saving}
               className="rounded-lg bg-green-700 px-4 py-2 text-sm text-white disabled:opacity-40"
@@ -322,6 +319,7 @@ async function downloadReport() {
             </button>
 
             <button
+              type="button"
               onClick={() => void decide('overridden')}
               disabled={saving || vendors.length === 0}
               className="rounded-lg bg-orange-600 px-4 py-2 text-sm text-white disabled:opacity-40"
@@ -370,14 +368,19 @@ async function downloadReport() {
                 <p className="font-semibold">
                   {entry.status.toUpperCase()}
                 </p>
+
                 <p>
                   Time: {new Date(entry.created_at).toLocaleString('en-IN')}
                 </p>
+
                 <p>Decision maker: {entry.decision_maker}</p>
+
                 <p>
                   Suggested: {entry.suggested_vendor ?? 'No recommendation'}
                 </p>
+
                 <p>Chosen: {entry.chosen_vendor}</p>
+
                 <p>Reason: {entry.reason || 'Not provided'}</p>
               </div>
             ))}

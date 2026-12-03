@@ -30,6 +30,7 @@ from backend.app.db import engine, Base, SessionLocal
 from backend.app import models
 from backend.app.api.approvals import router as approvals_router
 from backend.app.api.analysis_history import router as analysis_history_router
+from backend.app.api.pdf_reports import router as pdf_reports_router
 
 from backend.app.core.pipeline import run_usp1, run_usp1_from_data
 from backend.app.core.ingest import load_tabular_file
@@ -77,6 +78,7 @@ app = FastAPI(
 
 app.include_router(approvals_router)
 app.include_router(analysis_history_router)
+app.include_router(pdf_reports_router)
 
 
 app.add_middleware(
