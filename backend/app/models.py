@@ -1,5 +1,5 @@
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column,
@@ -10,10 +10,14 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     JSON,
-
 )
 
 from backend.app.db import Base
+
+
+def utc_now():
+    """Return the current timezone-aware UTC datetime."""
+    return datetime.now(timezone.utc)
 
 
 class Tender(Base):
@@ -39,7 +43,7 @@ class AnalysisRecord(Base):
     created_at = Column(
         DateTime,
         nullable=False,
-        default=datetime.utcnow,
+        default=utc_now,
     )
 
 
@@ -57,7 +61,7 @@ class AnalysisResultRecord(Base):
     created_at = Column(
         DateTime,
         nullable=False,
-        default=datetime.utcnow,
+        default=utc_now,
     )
 
 
@@ -77,7 +81,7 @@ class AwardDecision(Base):
     created_at = Column(
         DateTime,
         nullable=False,
-        default=datetime.utcnow,
+        default=utc_now,
     )
 
 
@@ -104,8 +108,9 @@ class AuditLog(Base):
     created_at = Column(
         DateTime,
         nullable=False,
-        default=datetime.utcnow,
+        default=utc_now,
     )
+
 
 class AnalysisRun(Base):
     __tablename__ = "analysis_runs"
@@ -114,7 +119,7 @@ class AnalysisRun(Base):
     boq_file = Column(String(255), nullable=False)
     vendor_count = Column(Integer, nullable=False)
     result_json = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
 
 
 class AuditEvent(Base):
@@ -135,4 +140,4 @@ class AuditEvent(Base):
     status = Column(String(30), nullable=False)
     reason = Column(Text, nullable=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
