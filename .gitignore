@@ -38,3 +38,17 @@ Thumbs.db
 # Logs and uploads
 *.log
 uploads/
+
+# Local development backups
+*_before_*.py
+main_current.txt
+main_diff.txt
+pipeline_diff.txt
+text_extraction_diff.txt
+
+# Local MCP diagnostics
+inspect_mcp_schema.py
+test_mcp_connection.py
+
+# Generated test reports
+*_Test.pdf
