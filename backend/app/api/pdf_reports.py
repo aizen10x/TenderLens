@@ -25,8 +25,7 @@ from backend.app.db import SessionLocal
 from backend.app.models import (
     AnalysisRecord,
     AnalysisResultRecord,
-    AwardDecision,
-    AuditLog,
+    AuditEvent,
 )
 
 
@@ -425,6 +424,7 @@ def download_comparative_report(analysis_id: str):
 
         result = saved.result_json or {}
 
+        
         vendors = result.get("vendors") or {}
         if not vendors:
             raise HTTPException(
@@ -432,19 +432,15 @@ def download_comparative_report(analysis_id: str):
                 detail="This analysis does not contain vendor comparison data.",
             )
 
-        decisions = (
-            db.query(AwardDecision)
-            .filter(AwardDecision.analysis_id == analysis_id)
-            .order_by(AwardDecision.created_at.asc(), AwardDecision.id.asc())
+        events = (
+            db.query(AuditEvent)
+            .filter(AuditEvent.analysis_id == analysis_id)
+            .order_by(AuditEvent.created_at.asc(), AuditEvent.id.asc())
             .all()
         )
 
-        audit_logs = (
-            db.query(AuditLog)
-            .filter(AuditLog.analysis_id == analysis_id)
-            .order_by(AuditLog.created_at.asc(), AuditLog.id.asc())
-            .all()
-        )
+        decisions = events
+        audit_logs = events
 
         output = BytesIO()
         styles = build_styles()
@@ -461,6 +457,7 @@ def download_comparative_report(analysis_id: str):
         )
 
         story = []
+
 
         story.append(Paragraph(
             "TENDERLENS",
@@ -656,7 +653,7 @@ def download_comparative_report(analysis_id: str):
 
             for decision in decisions:
                 decision_rows.append([
-                    make_paragraph(decision.decision_status, styles["TableText"]),
+                    make_paragraph(decision.status, styles["TableText"]),
                     make_paragraph(decision.suggested_vendor, styles["TableText"]),
                     make_paragraph(decision.chosen_vendor, styles["TableText"]),
                     make_paragraph(decision.decision_maker, styles["TableText"]),
@@ -690,9 +687,9 @@ def download_comparative_report(analysis_id: str):
             )
 
             audit_rows = [[
-                make_paragraph("Action", header_style),
-                make_paragraph("Previous Vendor", header_style),
-                make_paragraph("New Vendor", header_style),
+                make_paragraph("Status", header_style),
+                make_paragraph("Suggested Vendor", header_style),
+                make_paragraph("Chosen Vendor", header_style),
                 make_paragraph("Decision Maker", header_style),
                 make_paragraph("Date", header_style),
                 make_paragraph("Reason", header_style),
@@ -700,9 +697,9 @@ def download_comparative_report(analysis_id: str):
 
             for entry in audit_logs:
                 audit_rows.append([
-                    make_paragraph(entry.action, styles["TableText"]),
-                    make_paragraph(entry.previous_vendor, styles["TableText"]),
-                    make_paragraph(entry.new_vendor, styles["TableText"]),
+                    make_paragraph(entry.status, styles["TableText"]),
+                    make_paragraph(entry.suggested_vendor, styles["TableText"]),
+                    make_paragraph(entry.chosen_vendor, styles["TableText"]),
                     make_paragraph(entry.decision_maker, styles["TableText"]),
                     make_paragraph(entry.created_at, styles["TableText"]),
                     make_paragraph(entry.reason, styles["TableText"]),
