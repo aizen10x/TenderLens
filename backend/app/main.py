@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import uuid
+
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -60,18 +61,22 @@ class TenderCreate(BaseModel):
 class TextExtractionRequest(BaseModel):
     quotation_text: str
 
+
 class AwardDecisionRequest(BaseModel):
     decision_maker: str
     chosen_vendor: str
     status: str
     reason: str = ""
+
+
 class WhatIfPriceReductionRequest(BaseModel):
     vendor_name: str
     reduction: float
 
+
 app = FastAPI(
     title="TenderLens API",
-    description="Backend API for TenderLens tender analysis platform",
+    description="Backend API for TenderLens tender evaluation platform",
     version="1.0.0",
 )
 
@@ -172,9 +177,6 @@ def register_analysis(
 ):
     """
     Save a successfully completed analysis in the database.
-
-    This record is later used by the approval and audit APIs
-    to verify that an analysis and its vendors actually exist.
     """
 
     analysis_id = result.get("analysis_id")
@@ -234,8 +236,8 @@ def register_analysis(
                 result_json=make_json_safe(result),
             )
         )
-        db.commit()
 
+        db.commit()
         return analysis_id
 
     except SQLAlchemyError:
@@ -427,7 +429,6 @@ async def save_uploaded_file(
 
     return destination
 
-
 @app.get("/")
 def home():
     return {
@@ -501,8 +502,6 @@ async def analyze_bids(
                 detail="Upload at least one vendor quotation."
             )
 
-
-
         cleaned_names = normalize_vendor_names(
             vendor_names,
             vendor_files,
@@ -540,7 +539,7 @@ async def analyze_bids(
             )
 
             safe_result = make_json_safe(result)
-            analysis_id = str(uuid.uuid4())
+            analysis_id = str(safe_result["analysis_id"])
 
             db = SessionLocal()
 
@@ -586,8 +585,6 @@ async def analyze_bids(
 
         for vendor_file in vendor_files:
             await vendor_file.close()
-
-
 
 
 @app.post("/api/analyze-text")
@@ -677,6 +674,73 @@ async def analyze_text_bids(
 
     finally:
         await boq_file.close()
+
+@app.post("/api/analyses/{analysis_id}/what-if/price-reduction")
+def run_what_if_price_reduction(
+    analysis_id: str,
+    request: WhatIfPriceReductionRequest,
+):
+    """
+    Run a hypothetical price reduction simulation.
+    The saved analysis is read-only; the simulation works on copied data.
+    """
+    db = SessionLocal()
+
+    try:
+        # The frontend-visible analysis ID is stored in AnalysisRun.
+        analysis = (
+            db.query(models.AnalysisRun)
+            .filter(models.AnalysisRun.id == analysis_id)
+            .first()
+        )
+
+        if not analysis:
+            raise HTTPException(
+                status_code=404,
+                detail="Analysis not found.",
+            )
+
+        try:
+            analysis_result = json.loads(analysis.result_json)
+        except (TypeError, json.JSONDecodeError):
+            raise HTTPException(
+                status_code=500,
+                detail="Saved analysis result contains invalid JSON.",
+            )
+
+        if not isinstance(analysis_result, dict):
+            raise HTTPException(
+                status_code=500,
+                detail="Saved analysis result has an invalid format.",
+            )
+
+        vendors = analysis_result.get("vendors")
+
+        if not isinstance(vendors, dict) or not vendors:
+            raise HTTPException(
+                status_code=400,
+                detail="No valid vendor data found in this analysis.",
+            )
+
+        try:
+            simulation = simulate_price_reduction(
+                vendors=vendors,
+                vendor_name=request.vendor_name,
+                reduction=request.reduction,
+            )
+        except WhatIfError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=str(exc),
+            )
+
+        return make_json_safe({
+            "analysis_id": analysis_id,
+            **simulation,
+        })
+
+    finally:
+        db.close()
 
 
 @app.post("/api/analyses/{analysis_id}/decisions")
@@ -783,8 +847,49 @@ def save_award_decision(
         db.close()
 
 
+@app.get("/api/analyses/{analysis_id}/audit")
+def get_audit_history(analysis_id: str):
+    db = SessionLocal()
 
+    try:
+        analysis = (
+            db.query(models.AnalysisRun)
+            .filter(models.AnalysisRun.id == analysis_id)
+            .first()
+        )
 
+        if not analysis:
+            raise HTTPException(
+                status_code=404,
+                detail="Analysis not found.",
+            )
+
+        events = (
+            db.query(models.AuditEvent)
+            .filter(models.AuditEvent.analysis_id == analysis_id)
+            .order_by(models.AuditEvent.created_at.desc())
+            .all()
+        )
+
+        return {
+            "analysis_id": analysis_id,
+            "total_events": len(events),
+            "events": [
+                {
+                    "id": event.id,
+                    "decision_maker": event.decision_maker,
+                    "suggested_vendor": event.suggested_vendor,
+                    "chosen_vendor": event.chosen_vendor,
+                    "status": event.status,
+                    "reason": event.reason,
+                    "created_at": event.created_at.isoformat(),
+                }
+                for event in events
+            ],
+        }
+
+    finally:
+        db.close()
 
 
 @app.get("/tenders")
