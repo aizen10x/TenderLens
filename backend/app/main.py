@@ -820,13 +820,49 @@ def save_award_decision(
                 ),
             )
 
+        decision_maker = request.decision_maker.strip()
+        chosen_vendor = request.chosen_vendor.strip()
+        reason = request.reason.strip()
+
+        # Prevent saving the exact same decision consecutively.
+        latest_event = (
+            db.query(models.AuditEvent)
+            .filter(models.AuditEvent.analysis_id == analysis_id)
+            .order_by(
+                models.AuditEvent.created_at.desc(),
+                models.AuditEvent.id.desc(),
+            )
+            .first()
+        )
+
+        if (
+            latest_event
+            and latest_event.decision_maker == decision_maker
+            and latest_event.suggested_vendor == suggested_vendor
+            and latest_event.chosen_vendor == chosen_vendor
+            and latest_event.status == status
+            and (latest_event.reason or "") == reason
+        ):
+            return {
+                "message": "This exact decision has already been recorded.",
+                "duplicate": True,
+                "id": latest_event.id,
+                "analysis_id": latest_event.analysis_id,
+                "decision_maker": latest_event.decision_maker,
+                "suggested_vendor": latest_event.suggested_vendor,
+                "chosen_vendor": latest_event.chosen_vendor,
+                "status": latest_event.status,
+                "reason": latest_event.reason,
+                "created_at": latest_event.created_at.isoformat(),
+            }
+
         event = models.AuditEvent(
             analysis_id=analysis_id,
-            decision_maker=request.decision_maker.strip(),
+            decision_maker=decision_maker,
             suggested_vendor=suggested_vendor,
-            chosen_vendor=request.chosen_vendor.strip(),
+            chosen_vendor=chosen_vendor,
             status=status,
-            reason=request.reason.strip(),
+            reason=reason,
         )
 
         db.add(event)
@@ -835,6 +871,7 @@ def save_award_decision(
 
         return {
             "message": "Award decision saved successfully.",
+            "duplicate": False,
             "id": event.id,
             "analysis_id": event.analysis_id,
             "decision_maker": event.decision_maker,

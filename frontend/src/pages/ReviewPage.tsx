@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { USP1AnalysisResult } from '../types';
 import { inr } from '../format';
 import {
@@ -28,6 +28,7 @@ export default function ReviewPage({
   const [audit, setAudit] = useState<AuditEvent[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [downloading, setDownloading] = useState(false);
 
   const clarificationDrafts = Object.entries(fix.vendors)
@@ -86,6 +87,9 @@ export default function ReviewPage({
       return;
     }
 
+    if (savingRef.current) return;
+
+    savingRef.current = true;
     setSaving(true);
     setMessage('');
 
@@ -109,6 +113,7 @@ export default function ReviewPage({
           : 'Could not save the award decision.',
       );
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

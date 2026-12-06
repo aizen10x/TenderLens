@@ -439,8 +439,8 @@ def download_comparative_report(analysis_id: str):
             .all()
         )
 
-        decisions = events
-        audit_logs = events
+        decisions = events[-1:]  # Latest saved award decision only
+        audit_logs = events       # Preserve complete audit history
 
         output = BytesIO()
         styles = build_styles()
@@ -619,22 +619,107 @@ def download_comparative_report(analysis_id: str):
             styles,
         ))
 
-        story.append(Paragraph(
-            f"Status: {safe_text(similarity.get('status'))}",
-            styles["SmallText"],
-        ))
+        if not similarity:
+            story.append(Paragraph(
+                "Bid similarity analysis data is not available.",
+                styles["NoteText"],
+            ))
+        else:
+            vendors_analyzed = similarity.get("vendors_analyzed", 0)
+            pairs_compared = similarity.get("vendor_pairs_compared", 0)
+            flagged_pairs = similarity.get("flagged_pairs") or []
+            all_comparisons = similarity.get("all_comparisons") or []
+            flagged_count = similarity.get(
+                "flagged_pairs_count", len(flagged_pairs)
+            )
 
-        story.append(Paragraph(
-            f"Flagged vendor count: "
-            f"{safe_text(similarity.get('flagged_vendor_count'))}",
-            styles["SmallText"],
-        ))
+            story.append(Paragraph(
+                f"Vendors analyzed: {safe_text(vendors_analyzed)}",
+                styles["SmallText"],
+            ))
+            story.append(Paragraph(
+                f"Vendor pairs compared: {safe_text(pairs_compared)}",
+                styles["SmallText"],
+            ))
+            story.append(Paragraph(
+                f"Flagged pairs: {safe_text(flagged_count)}",
+                styles["SmallText"],
+            ))
 
-        story.append(Paragraph(
-            "Similarity indicators are screening signals and do not by "
-            "themselves establish collusion.",
-            styles["NoteText"],
-        ))
+            if flagged_count:
+                story.append(Paragraph(
+                    "Review required: Unusual similarity indicators "
+                    "were found. Human review is required.",
+                    styles["NoteText"],
+                ))
+            else:
+                story.append(Paragraph(
+                    "No suspicious similarity patterns were flagged "
+                    "by the current screening checks.",
+                    styles["NoteText"],
+                ))
+
+            for comparison in all_comparisons:
+                story.append(Paragraph(
+                    f"<b>{safe_text(comparison.get('vendor_a'))} vs "
+                    f"{safe_text(comparison.get('vendor_b'))}</b>",
+                    styles["SmallText"],
+                ))
+
+                for label, key in [
+                    ("Common BOQ items", "common_items_count"),
+                    ("Average price difference (%)",
+                     "average_price_difference_percent"),
+                    ("Price difference spread (%)",
+                     "price_difference_spread_percent"),
+                    ("Item order similarity (%)",
+                     "item_order_similarity_percent"),
+                ]:
+                    value = comparison.get(key)
+                    story.append(Paragraph(
+                        f"{label}: "
+                        f"{safe_text(value) if value is not None else 'Not available'}",
+                        styles["SmallText"],
+                    ))
+
+                indicators = comparison.get("indicators") or []
+                if indicators:
+                    story.append(Paragraph(
+                        "<b>Screening indicators:</b>",
+                        styles["SmallText"],
+                    ))
+                    for indicator in indicators:
+                        story.append(Paragraph(
+                            "- " + safe_text(indicator.get("description"))
+                            + " (Evidence count: "
+                            + safe_text(indicator.get("evidence_count"))
+                            + ")",
+                            styles["SmallText"],
+                        ))
+                else:
+                    story.append(Paragraph(
+                        "No suspicious indicators found for this pair.",
+                        styles["SmallText"],
+                    ))
+
+                for observation in comparison.get("observations") or []:
+                    story.append(Paragraph(
+                        "Observation: "
+                        + safe_text(observation.get("description")),
+                        styles["SmallText"],
+                    ))
+
+                story.append(Spacer(1, 5))
+
+            story.append(Paragraph(
+                safe_text(similarity.get(
+                    "disclaimer",
+                    "Similarity indicators are screening signals only. "
+                    "They do not establish collusion or wrongdoing. "
+                    "Flagged patterns require human review.",
+                )),
+                styles["NoteText"],
+            ))
 
         story.append(section_heading(
             "7. Saved Award Decisions",
