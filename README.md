@@ -297,7 +297,7 @@ TenderLens is developed by a team of two contributors from **KIIT University**.
 
 | Contributor | GitHub |
 |---|---|
-| Team Member 1 | [aizen10x](https://github.com/aizen10x) |
-| Team Member 2 | [sdkcode-05](https://github.com/sdkcode-05) |
+| Abhinav Goswami | [aizen10x](https://github.com/aizen10x) |
+| Susmita Deb | [sdkcode-05](https://github.com/sdkcode-05) |
 
 **Institution:** KIIT University
