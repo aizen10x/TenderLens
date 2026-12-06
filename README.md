@@ -291,3 +291,13 @@ TenderLens is designed as a decision-support system. Its vendor recommendations 
 ---
 
 **TenderLens — Don't Just Compare Bids. Make Smarter Procurement Decisions.**
+## Team
+
+TenderLens is developed by a team of two contributors from **KIIT University**.
+
+| Contributor | GitHub |
+|---|---|
+| Team Member 1 | [aizen10x](https://github.com/aizen10x) |
+| Team Member 2 | [sdkcode-05](https://github.com/sdkcode-05) |
+
+**Institution:** KIIT University
