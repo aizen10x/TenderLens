@@ -5,8 +5,9 @@ import UploadPage from './pages/UploadPage';
 import ComparisonPage from './pages/ComparisonPage';
 import RecommendationPage from './pages/RecommendationPage';
 import ReviewPage from './pages/ReviewPage';
+import AIChatPage from './pages/AIChatPage';
 
-type Page = 'upload' | 'comparison' | 'recommendation' | 'review';
+type Page = 'upload' | 'comparison' | 'recommendation' | 'review' | 'assistant';
 type AnalysisHistoryItem = {
   analysis_id: string;
   boq_file: string | null;
@@ -24,6 +25,7 @@ const tabs: { id: Page; label: string }[] = [
   { id: 'comparison', label: '2. Comparison' },
   { id: 'recommendation', label: '3. Recommendation' },
   { id: 'review', label: '4. Review and approve' },
+  { id: 'assistant', label: '5. AI Assistant' },
 ];
 
 export default function App() {
@@ -60,7 +62,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-fetch('http://127.0.0.1:8001/health')
+fetch(`${API_BASE_URL}/health`)
     .then(async (response) => {
         if (!response.ok) {
           throw new Error('Backend unavailable');
@@ -281,6 +283,8 @@ fetch('http://127.0.0.1:8001/health')
       {page === 'review' && result && (
         <ReviewPage result={result} />
       )}
+
+      {page === 'assistant' && <AIChatPage analysisContext={result} />}
     </div>
   );
 }
