@@ -201,11 +201,21 @@ function FixToWinCard({
 
       <div>
         <h4 className="mb-2 text-sm font-semibold">Estimated fix cost</h4>
-        <PriceRange
-          low={data.estimated_fix_cost.low}
-          base={data.estimated_fix_cost.base}
-          high={data.estimated_fix_cost.high}
-        />
+        {data.fix_estimates.length === 0 ? (
+          <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
+            {data.unresolved_items.length > 0
+              ? 'Fix cost unavailable. Some items still require clarification.'
+              : data.is_primary_pick
+                ? 'No corrective action identified. This vendor is the current primary pick.'
+                : 'No technical or scope fix identified. Check the price-cut target separately, if applicable.'}
+          </p>
+        ) : (
+          <PriceRange
+            low={data.estimated_fix_cost.low}
+            base={data.estimated_fix_cost.base}
+            high={data.estimated_fix_cost.high}
+          />
+        )}
       </div>
 
       <div>
@@ -240,6 +250,11 @@ function FixToWinCard({
                     {formatStatus(type)}
                   </p>
                   <p className="mt-1 text-gray-700">{issue}</p>
+                  {typeof blocker.cost_treatment === 'string' && blocker.cost_treatment.trim() !== '' && (
+                    <p className="mt-2 rounded bg-blue-50 p-2 text-xs text-blue-800">
+                      {blocker.cost_treatment}
+                    </p>
+                  )}
                 </div>
               );
             })}

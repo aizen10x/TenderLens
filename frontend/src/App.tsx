@@ -35,6 +35,7 @@ export default function App() {
   const [restoring, setRestoring] = useState(true);
 
   const [history, setHistory] = useState<AnalysisHistoryItem[]>([]);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
   const [restoringId, setRestoringId] = useState<string | null>(null);
@@ -134,7 +135,7 @@ fetch(`${API_BASE_URL}/health`)
         const savedResult: USP1AnalysisResult = await response.json();
 
         setResult(savedResult);
-        setPage('review');
+        // Keep Upload as the landing page after restoring saved data.
       } catch (error) {
         console.error('Analysis restoration failed:', error);
         setHealth('analysis restoration failed');
@@ -161,9 +162,15 @@ fetch(`${API_BASE_URL}/health`)
       <section className="mb-6 rounded-lg border border-gray-200 bg-white p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-semibold text-gray-800">
-              Previous Analyses
-            </h2>
+            <button
+  type="button"
+  onClick={() => setHistoryExpanded((previous) => !previous)}
+  aria-expanded={historyExpanded}
+  className="flex items-center gap-2 text-lg font-semibold text-gray-800"
+>
+  Previous Analyses
+  <span>{historyExpanded ? '▲' : '▼'}</span>
+</button>
             <p className="text-xs text-gray-500">
               Restore a previously saved tender analysis.
             </p>
@@ -178,6 +185,7 @@ fetch(`${API_BASE_URL}/health`)
           </button>
         </div>
 
+        <div hidden={!historyExpanded}>
         {historyError && (
           <p className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">
             {historyError}
@@ -229,6 +237,7 @@ fetch(`${API_BASE_URL}/health`)
             ))}
           </div>
         )}
+        </div>
       </section>
 
       <nav className="mb-6 flex flex-wrap gap-2">
