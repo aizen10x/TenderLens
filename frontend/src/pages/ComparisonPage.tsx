@@ -1,5 +1,5 @@
-
-import type { USP1AnalysisResult } from '../types';
+﻿
+import type { USP1AnalysisResult, VendorSpecificationAnalysis } from '../types';
 import { inr } from '../format';
 
 const badge: Record<string, string> = {
@@ -23,7 +23,7 @@ export default function ComparisonPage({
 
       <div className="rounded-xl border border-gray-200 bg-white p-4">
         <h2 className="text-lg font-bold text-gray-900">
-          USP1 — Vendor Bid Comparison
+          USP1 - Vendor Bid Comparison
         </h2>
         <p className="mt-1 text-sm text-gray-600">
           BOQ: {result.boq_file} | Vendors analyzed: {result.vendor_count}
@@ -32,6 +32,13 @@ export default function ComparisonPage({
 
       {Object.entries(result.vendors).map(([vendor, data]) => {
         const lv = data.leveled_price;
+        const safeSpecAnalysis: VendorSpecificationAnalysis =
+          data.specification_analysis ?? {
+            eligibility: 'INSUFFICIENT_INFORMATION',
+            total_items_analyzed: 0,
+            classification_counts: {},
+            items: [],
+          };
 
         return (
           <section
@@ -87,13 +94,152 @@ export default function ComparisonPage({
                       <td className="p-2">{item.unit ?? '-'}</td>
 
                       <td className="p-2 text-xs text-gray-600">
-                        {item.issue ?? '—'}
+                        {item.issue ?? '-'}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+
+            {/* USP 2: TECHNICAL SPECIFICATION CHECK */}
+
+            <section className="space-y-4 rounded-lg border border-blue-200 bg-blue-50/40 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
+                    USP 2
+                  </p>
+                  <h3 className="text-lg font-bold text-gray-900">
+                    Technical Specification Check
+                  </h3>
+                  <p className="text-sm text-gray-600">
+                    Detects specification downgrades and missing technical information.
+                  </p>
+                </div>
+
+                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  safeSpecAnalysis.eligibility === 'COMPLIANT'
+                    ? 'bg-green-100 text-green-800'
+                    : safeSpecAnalysis.eligibility === 'NON_COMPLIANT_MANDATORY'
+                      ? 'bg-red-100 text-red-800'
+                      : 'bg-yellow-100 text-yellow-800'
+                }`}>
+                  {safeSpecAnalysis.eligibility.replaceAll('_', ' ')}
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs text-gray-500">
+                    Technical Items Analyzed
+                  </p>
+                  <p className="text-2xl font-bold text-gray-900">
+                    {safeSpecAnalysis.total_items_analyzed}
+                  </p>
+                </div>
+
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs text-gray-500">
+                    Mandatory Eligibility
+                  </p>
+                  <p className="mt-1 text-sm font-bold text-gray-900">
+                    {safeSpecAnalysis.eligibility.replaceAll('_', ' ')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(safeSpecAnalysis.classification_counts).map(
+                  ([classification, count]) => (
+                    <span
+                      key={classification}
+                      className="rounded-full bg-white px-3 py-1 text-xs font-medium text-gray-700"
+                    >
+                      {classification.replaceAll('_', ' ')}: {count}
+                    </span>
+                  )
+                )}
+              </div>
+
+              {safeSpecAnalysis.items.length === 0 ? (
+                <div className="rounded-lg bg-white p-4 text-sm text-gray-600">
+                  {data.specification_analysis == null
+                    ? 'Technical data is unavailable in this saved analysis. Re-run the analysis to generate technical findings.'
+                    : 'No BOQ technical specifications were available for comparison.'}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-lg bg-white">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b bg-gray-100">
+                        <th className="p-3">Item</th>
+                        <th className="p-3">Mandatory</th>
+                        <th className="p-3">Required Spec</th>
+                        <th className="p-3">Offered Spec</th>
+                        <th className="p-3">Result</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {safeSpecAnalysis.items.map((spec, index) => (
+                        <tr
+                          key={`${spec.item}-${index}`}
+                          className="border-b last:border-0"
+                        >
+                          <td className="p-3 font-medium text-gray-900">
+                            {spec.item}
+                          </td>
+                          <td className="p-3">
+                            {spec.mandatory ? 'Yes' : 'No'}
+                          </td>
+                          <td className="p-3">
+                            {spec.required_spec ?? 'Not specified'}
+                          </td>
+                          <td className="p-3">
+                            {spec.offered_spec ?? 'Not provided'}
+                          </td>
+                          <td className="p-3">
+                            <span className={`inline-block rounded px-2 py-1 text-xs font-semibold ${
+                              spec.classification === 'COMPLIANT'
+                                ? 'bg-green-100 text-green-800'
+                                : spec.classification === 'DOWNGRADE'
+                                  ? 'bg-red-100 text-red-800'
+                                  : spec.classification === 'CLARIFICATION_REQUIRED'
+                                    ? 'bg-yellow-100 text-yellow-800'
+                                    : 'bg-gray-100 text-gray-700'
+                            }`}>
+                              {spec.classification.replaceAll('_', ' ')}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {safeSpecAnalysis.items.some((spec) => spec.reason) && (
+                <div className="space-y-2">
+                  <h4 className="text-sm font-semibold text-gray-800">
+                    Technical Findings & Evidence
+                  </h4>
+                  {safeSpecAnalysis.items
+                    .filter((spec) => spec.reason)
+                    .map((spec, index) => (
+                      <div
+                        key={`${spec.item}-reason-${index}`}
+                        className="rounded-lg bg-white p-3 text-sm"
+                      >
+                        <p className="font-semibold text-gray-900">
+                          {spec.item}
+                        </p>
+                        <p className="mt-1 text-gray-600">{spec.reason}</p>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </section>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-lg bg-gray-50 p-3">
@@ -146,7 +292,7 @@ export default function ComparisonPage({
                       {inr(adjustment.high)}
                     </p>
                     <p className="text-xs text-gray-600">
-                      {adjustment.source} — {adjustment.status}
+                      {adjustment.source} - {adjustment.status}
                     </p>
                   </div>
                 ))}

@@ -226,7 +226,7 @@ export default function ReviewPage({
           </div>
 
           <div className="flex justify-between gap-3">
-            <span>Vendors requiring clarification</span>
+            <span>Vendors with insufficient information</span>
             <strong>{rec.insufficient_information.length}</strong>
           </div>
 

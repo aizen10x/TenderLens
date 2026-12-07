@@ -76,7 +76,10 @@ export type AnalysisResult = {
   rows: Record<string, ScopeRow[]>;
   leveled: Record<string, Leveled>;
   compliance: Record<string, Compliance>;
-  recommendation: { decisions: Record<string, Decision>; summary: string };
+  recommendation: {
+    decisions: Record<string, Decision>;
+    summary: string;
+  };
 };
 
 export type USP1ScopeItem = {
@@ -111,6 +114,31 @@ export type USP1LeveledPrice = {
   estimated_items: string[];
 };
 
+// ==========================================
+// USP 2: SPECIFICATION ANALYSIS
+// ==========================================
+
+export type SpecificationAnalysisItem = {
+  item: string;
+  mandatory: boolean;
+  classification: string;
+  required_spec: string | null;
+  offered_spec: string | null;
+  reason: string;
+  source: string;
+};
+
+export type VendorSpecificationAnalysis = {
+  eligibility: string;
+  total_items_analyzed: number;
+  classification_counts: Record<string, number>;
+  items: SpecificationAnalysisItem[];
+};
+
+// ==========================================
+// USP 1: VENDOR RESULT
+// ==========================================
+
 export type USP1VendorResult = {
   quoted_total: number;
   scope_analysis: {
@@ -120,6 +148,8 @@ export type USP1VendorResult = {
   };
   validation_errors: string[];
   leveled_price: USP1LeveledPrice;
+  specification_analysis: VendorSpecificationAnalysis;
+  risk_adjusted_true_cost: RiskAdjustedCostResult;
 };
 
 // ==========================================
@@ -161,7 +191,7 @@ export type BidSimilarityAnalysis = {
 };
 
 // ==========================================
-// COMPLETE TENDERLENS USP1 + FEATURE 2 RESULT
+// COMPLETE TENDERLENS RESULT
 // ==========================================
 
 export type USP1AnalysisResult = {
@@ -170,11 +200,11 @@ export type USP1AnalysisResult = {
   vendor_count: number;
   vendors: Record<string, USP1VendorResult>;
 
-  // USP 3: Recommendation
+  // USP 3: Evidence-Based Award Intelligence
   recommendation: RecommendationResult;
   fix_to_win: FixToWinResult;
 
-  // Supporting Feature 2
+  // Supporting Feature 2: Bid Similarity Detector
   bid_similarity_analysis: BidSimilarityAnalysis;
 };
 
