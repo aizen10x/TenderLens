@@ -85,6 +85,7 @@ def run_usp1_from_data(
     boq_items: list[dict[str, Any]],
     vendor_data: dict[str, list[dict[str, Any]]],
     boq_file_name: str = "BOQ",
+    specification_requirements: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Run the complete TenderLens analysis using already-extracted data.
@@ -94,6 +95,17 @@ def run_usp1_from_data(
     """
     if not vendor_data:
         raise ValueError("At least one vendor quotation is required.")
+
+    # Apply explicitly matched requirements from an uploaded specification PDF.
+    if specification_requirements:
+        boq_items = [dict(item) for item in boq_items]
+
+        for boq_item in boq_items:
+            item_name = str(boq_item.get("item", "")).strip()
+            document_requirement = specification_requirements.get(item_name)
+
+            if document_requirement:
+                boq_item["required_spec"] = document_requirement["required_spec"]
 
     # Generate a unique ID for this analysis.
     analysis_id = str(uuid.uuid4())
@@ -239,6 +251,7 @@ def run_usp1_from_data(
 def run_usp1(
     boq_file: str | Path,
     vendor_files: dict[str, str | Path],
+    specification_requirements: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Load CSV/Excel files and run the complete TenderLens analysis.
@@ -258,4 +271,5 @@ def run_usp1(
         boq_items=boq_items,
         vendor_data=vendor_data,
         boq_file_name=Path(boq_file).name,
+        specification_requirements=specification_requirements,
     )

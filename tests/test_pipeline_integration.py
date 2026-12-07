@@ -151,3 +151,40 @@ def test_pipeline_rejects_empty_vendor_list():
             GOLDEN_DIR / "boq.csv",
             {},
         )
+
+from backend.app.core.ingest import load_tabular_file
+from backend.app.core.pipeline import run_usp1_from_data
+
+
+def test_uploaded_specification_requirement_overrides_boq_requirement():
+    boq_items = load_tabular_file(GOLDEN_DIR / "boq.csv")
+    vendor_b = load_tabular_file(GOLDEN_DIR / "vendor_b.csv")
+
+    original_concrete_spec = next(
+        item["required_spec"]
+        for item in boq_items
+        if item["item"] == "Ready Mix Concrete"
+    )
+
+    result = run_usp1_from_data(
+        boq_items=boq_items,
+        vendor_data={"Vendor B": vendor_b},
+        specification_requirements={
+            "Ready Mix Concrete": {
+                "required_spec": "M20",
+                "page": 1,
+                "source_text": "Ready Mix Concrete: M20",
+            }
+        },
+    )
+
+    analysis = result["vendors"]["Vendor B"]["specification_analysis"]
+
+    concrete = next(
+        item for item in analysis["items"]
+        if item["item"] == "Ready Mix Concrete"
+    )
+
+    assert original_concrete_spec == "M25"
+    assert concrete["required_spec"] == "M20"
+    assert concrete["classification"] == "COMPLIANT"

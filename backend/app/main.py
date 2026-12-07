@@ -36,6 +36,11 @@ from backend.app.api.ai_chat import router as ai_chat_router
 
 from backend.app.core.pipeline import run_usp1, run_usp1_from_data
 from backend.app.core.ingest import load_tabular_file
+from backend.app.core.specification_document import (
+    extract_specification_pdf_text,
+    extract_specification_requirements,
+    SpecificationDocumentError,
+)
 from backend.app.core.what_if import (
     simulate_price_reduction,
     WhatIfError,
@@ -431,6 +436,49 @@ async def save_uploaded_file(
 
     return destination
 
+
+async def save_specification_pdf(upload: UploadFile, folder: Path) -> Path:
+    original_name = (
+        (upload.filename or "")
+        .replace("\\", "/")
+        .split("/")[-1]
+    )
+
+    if not original_name or original_name in {".", ".."}:
+        raise HTTPException(status_code=400, detail="Invalid specification filename.")
+
+    safe_name = re.sub(r'[<>:"/\\|?*]', "_", original_name)
+
+    if Path(safe_name).suffix.lower() != ".pdf":
+        raise HTTPException(
+            status_code=400,
+            detail="Technical specification must be a PDF file.",
+        )
+
+    content = await upload.read()
+
+    if not content:
+        raise HTTPException(status_code=400, detail="The specification PDF is empty.")
+
+    if len(content) > 20 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail="The specification PDF exceeds the 20 MB file limit.",
+        )
+
+    if b"%PDF" not in content[:1024]:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded specification is not a valid PDF file.",
+        )
+
+    folder.mkdir(parents=True, exist_ok=True)
+    destination = folder / safe_name
+    destination.write_bytes(content)
+
+    return destination
+
+
 @app.get("/")
 def home():
     return {
@@ -496,6 +544,7 @@ async def analyze_bids(
     boq_file: UploadFile = File(...),
     vendor_files: list[UploadFile] = File(...),
     vendor_names: str | None = Form(default=None),
+    specification_file: UploadFile | None = File(default=None),
 ):
     try:
         if not vendor_files:
@@ -529,9 +578,24 @@ async def analyze_bids(
 
                 vendor_paths[vendor_name] = str(saved_path)
 
+            specification_requirements = None
+            if specification_file is not None:
+                specification_path = await save_specification_pdf(
+                    specification_file,
+                    temp_root / "specification",
+                )
+                pdf_data = extract_specification_pdf_text(specification_path)
+                boq_items = load_tabular_file(boq_path)
+                parsed_specification = extract_specification_requirements(
+                    pdf_data,
+                    boq_items,
+                )
+                specification_requirements = parsed_specification["requirements"]
+
             result = run_usp1(
                 boq_file=str(boq_path),
                 vendor_files=vendor_paths,
+                specification_requirements=specification_requirements,
             )
 
             # Register this analysis for future approval/audit validation.
@@ -570,7 +634,7 @@ async def analyze_bids(
     except HTTPException:
         raise
 
-    except (ValueError, FileNotFoundError) as exc:
+    except (ValueError, FileNotFoundError, SpecificationDocumentError) as exc:
         raise HTTPException(
             status_code=400,
             detail=f"Unable to analyze the uploaded files: {str(exc)}",
@@ -584,6 +648,8 @@ async def analyze_bids(
 
     finally:
         await boq_file.close()
+        if specification_file is not None:
+            await specification_file.close()
 
         for vendor_file in vendor_files:
             await vendor_file.close()

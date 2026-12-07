@@ -1,51 +1,70 @@
-﻿# TenderLens
+# TenderLens
 
 **Don't Just Compare Bids. Make Smarter Procurement Decisions.**
 
-TenderLens is an AI-powered construction bid leveling and procurement decision-support platform. It helps general contractors and procurement teams compare vendor quotations against a common Bill of Quantities (BOQ), identify scope gaps and specification mismatches, calculate leveled costs, and evaluate vendor recommendations.
+TenderLens is an AI-powered construction bid leveling and procurement decision-support platform. It helps construction companies and procurement teams evaluate vendor quotations against a common Bill of Quantities (BOQ), identify scope gaps and specification mismatches, compare leveled costs, and make evidence-based procurement decisions.
 
 ## Challenge
 
 **Track 03 – Vertical Agents | Bid Leveling**
 
-Construction bids for the same package often differ in scope, exclusions, units, and technical specifications. Comparing only quoted totals can hide additional costs and compliance issues.
+Bids for the same construction package rarely cover exactly the same scope. Differences in quantities, materials, exclusions, specifications, and pricing make direct price comparisons unreliable.
 
-TenderLens aims to make bid evaluation more structured, transparent, and evidence-informed.
+TenderLens brings these differences into a structured comparison workflow so procurement teams can make more informed decisions.
 
-## Key Capabilities
+## Project Workflow
 
-### 1. AI Scope-Gap & Normalization Engine
-- Accepts BOQ and vendor quotation data.
-- Processes tabular quotation files.
-- Normalizes units for comparison.
-- Identifies missing scope items and exclusions.
-- Calculates leveled prices for vendor comparison.
+1. **Previous Analysis** – View previously saved tender analyses.
+2. **Upload Documents** – Upload the BOQ, optional technical specification PDF, and multiple vendor quotations. The platform also supports WhatsApp-style quotation extraction.
+3. **Comparison Dashboard** – Review normalized vendor quotations, scope differences, technical compliance, and pricing.
+4. **USP 1: AI Scope-Gap & Normalization Engine** – Identifies missing items, exclusions, unit differences, and calculates leveled prices.
+5. **USP 2: Specification Substitution Detector** – Compares required technical specifications with vendor offerings and highlights mismatches or potential substitutions.
+6. **USP 3: Evidence-Based Award Intelligence** – Evaluates vendor findings and provides a recommendation with supporting reasons and risk-aware cost information.
+7. **What-If Simulator** – Explore how price changes can affect the comparison.
+8. **Fix-to-Win** – Provides vendor-specific improvement and negotiation guidance.
+9. **Review & Approve** – Review the proposed award decision and record the final human decision.
+10. **Audit Trail & Edit History** – Review recorded decision and analysis history.
+11. **AI Assistant** – Ask questions about the tender and its analysis context.
 
-### 2. Specification Substitution Detection
-- Compares required BOQ specifications with vendor offerings.
-- Highlights missing or mismatched technical specifications.
-- Helps evaluators identify potential substitutions and compliance concerns.
+## Core Capabilities
 
-### 3. Evidence-Based Award Intelligence
-- Evaluates vendor compliance and leveled cost.
-- Produces primary and alternate vendor recommendations.
-- Explains important evaluation findings.
-- Supports human review before the final award decision.
+### USP 1 – AI Scope-Gap & Normalization Engine
+- Processes BOQ and vendor quotation data.
+- Supports CSV and Excel quotation inputs.
+- Normalizes units for consistent comparison.
+- Identifies included, missing, excluded, and partial scope items.
+- Calculates leveled prices to make vendor comparisons more meaningful.
 
-### Supporting Capabilities
-- What-if price reduction simulation.
-- Fix-to-Win negotiation assistance.
-- AI assistant connected to tender analysis context.
-- Audit history and award decision recording.
-- Comparative PDF report generation.
-- MCP tools for structured bid analysis workflows.
+### USP 2 – Specification Substitution Detector
+- Uses BOQ requirements and optional technical specification PDF input.
+- Compares required specifications against vendor offerings.
+- Highlights mismatched, missing, or potentially downgraded materials.
+- Provides findings to support technical evaluation.
+
+**PDF limitation:** Technical specification extraction currently supports selectable text in PDF files. Scanned/image-only PDFs requiring OCR are not supported.
+
+### USP 3 – Evidence-Based Award Intelligence
+- Evaluates scope, technical compliance, and leveled pricing.
+- Identifies recommended vendors and suitable alternatives.
+- Presents supporting reasons and risk-related findings.
+- Keeps the final award decision with the authorized human evaluator.
+
+### Supporting Features
+- Previous tender analysis history.
+- WhatsApp-style quotation extraction.
+- What-If price reduction simulator.
+- Fix-to-Win vendor negotiation assistance.
+- Review and approval workflow.
+- Audit trail and edit history.
+- Comparative PDF reporting.
+- AI Assistant connected to tender analysis context through MCP tools.
 
 ## Technology Stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | React 19, TypeScript, Vite |
-| Styling | Tailwind CSS 4 |
+| Frontend | React, TypeScript, Vite |
+| Styling | Tailwind CSS |
 | Backend | Python, FastAPI |
 | Database | SQLite, SQLAlchemy |
 | Data Processing | Pandas, NumPy, OpenPyXL |
@@ -55,12 +74,13 @@ TenderLens aims to make bid evaluation more structured, transparent, and evidenc
 
 ## Architecture
 
-1. Users upload a BOQ and vendor quotation files through the frontend.
-2. The FastAPI backend processes the input and runs the bid analysis pipeline.
-3. The analysis modules normalize data, validate quotation items, compare scope, and calculate leveled costs.
-4. Vendor recommendation logic evaluates the analysis results.
-5. The AI assistant uses the analysis context and MCP tools to answer relevant questions.
-6. Users can review recommendations, record decisions, inspect audit history, and generate reports.
+1. Users upload BOQ, technical specifications, and vendor quotation documents through the frontend.
+2. The FastAPI backend validates and processes the uploaded data.
+3. The analysis pipeline normalizes quotation data and evaluates scope and technical specifications.
+4. Leveled pricing and vendor recommendation modules generate comparison results.
+5. Users explore the results through comparison, simulation, and negotiation workflows.
+6. Review and approval actions can be recorded for auditability.
+7. The AI Assistant uses the tender analysis context and MCP tools to answer questions.
 
 ## Project Structure
 
@@ -69,21 +89,7 @@ TenderLens/
 ├── backend/
 │   └── app/
 │       ├── api/
-│       │   ├── ai_chat.py
-│       │   ├── approvals.py
-│       │   ├── analysis_history.py
-│       │   └── pdf_reports.py
 │       ├── core/
-│       │   ├── ingest.py
-│       │   ├── pipeline.py
-│       │   ├── scope_analysis.py
-│       │   ├── spec_analysis.py
-│       │   ├── leveled_price.py
-│       │   ├── recommendation.py
-│       │   ├── validation.py
-│       │   ├── units.py
-│       │   ├── what_if.py
-│       │   └── fix_to_win.py
 │       ├── ai_assistant.py
 │       ├── db.py
 │       ├── main.py
@@ -96,6 +102,7 @@ TenderLens/
 │   │   └── App.tsx
 │   └── vite.config.ts
 ├── data/
+│   └── golden/
 ├── docs/
 ├── tests/
 ├── requirements.txt
@@ -104,12 +111,10 @@ TenderLens/
 
 ## Prerequisites
 
-Install the following before running the project:
-
 - Python 3.11 or compatible version.
 - Node.js and npm.
 - Git.
-- Ollama, for the local AI assistant.
+- Ollama, for the local AI Assistant.
 
 ## Installation and Setup
 
@@ -135,22 +140,18 @@ pip install -r requirements.txt
 From the project root:
 
 ```powershell
-uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Backend health check:
 
-```text
-http://127.0.0.1:8000/health
-```
+`http://127.0.0.1:8000/health`
 
 API documentation:
 
-```text
-http://127.0.0.1:8000/docs
-```
+`http://127.0.0.1:8000/docs`
 
-### 4. Set up the frontend
+### 4. Start the frontend
 
 Open another terminal:
 
@@ -160,144 +161,55 @@ npm install
 npm run dev
 ```
 
-Open the frontend:
+Open:
 
-```text
-http://localhost:5173
-```
+`http://localhost:5173`
 
-The Vite development server proxies `/api` and `/health` requests to the backend at `127.0.0.1:8000`.
+The Vite development server proxies API requests to the local backend.
 
-### 5. Set up the local AI model
+### 5. Set up the AI Assistant
 
-Install and start Ollama, then pull the configured model:
+Install Ollama and download the configured model:
 
-```bash
+```powershell
 ollama pull qwen3:8b
 ```
 
-Make sure the Ollama service is running locally. The AI assistant uses:
+The AI Assistant uses the local Ollama service at:
 
-```text
-http://localhost:11434/api/chat
-```
+`http://localhost:11434`
 
-Configured model:
-
-```text
-qwen3:8b
-```
-
-The AI assistant requires the local Ollama service to be available.
-
-## MCP Server
-
-TenderLens includes a FastMCP server exposing structured tools.
-
-Run it from the project root:
-
-```powershell
-python -m backend.app.mcp_server
-```
-
-The server uses standard input/output (stdio) transport.
-
-### Available MCP Tools
-
-| Tool | Purpose |
-|---|---|
-| `analyze_bid` | Runs complete bid analysis |
-| `compare_scope` | Compares vendor quotation scope against BOQ |
-| `check_specifications` | Checks technical specification mismatches |
-| `calculate_leveled_cost` | Calculates leveled quotation cost |
-| `recommend_vendor` | Evaluates vendor results and recommends a vendor |
-| `fix_to_win_advisor` | Generates vendor improvement and negotiation guidance |
-
-The tools accept structured arguments and return JSON-compatible results.
-
-## Main Backend API Routes
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/health` | Backend health check |
-| POST | `/api/analyze` | Analyze uploaded bid files |
-| POST | `/api/analyze-text` | Analyze quotation text |
-| POST | `/api/extract-text` | Extract quotation text |
-| GET | `/api/analyses` | Retrieve analysis history |
-| GET | `/api/analyses/{analysis_id}` | Retrieve an analysis |
-| POST | `/api/chat` | AI assistant |
-| POST | `/api/analyses/{analysis_id}/what-if/price-reduction` | Price reduction simulation |
-| POST | `/api/analyses/{analysis_id}/decisions` | Record an award decision |
-| GET | `/api/analyses/{analysis_id}/audit` | Retrieve audit history |
-| GET | `/api/analyses/{analysis_id}/report.pdf` | Generate comparative PDF report |
-
-Additional tender and approval endpoints are also available.
-
-For complete request and response schemas, run the backend and visit `/docs`.
+The AI Assistant requires Ollama to be running. Its response time depends on the available hardware and may be slow on CPU-only systems.
 
 ## Testing and Build
 
-Run the frontend production build:
+Run backend tests from the project root:
+
+```powershell
+python -m pytest -q
+```
+
+Build the frontend:
 
 ```powershell
 cd frontend
 npm run build
 ```
 
-Run the backend test scripts from the project root when the required environment and dependencies are available:
+### Current Verification
 
-```powershell
-python test_analyze_bid.py
-python test_recommend_vendor.py
-python test_fix_to_win.py
-python test_mcp_execution.py
-```
+- Backend automated test suite: **89 tests passed**.
+- Frontend TypeScript compilation and Vite production build: **passed**.
+- AI Assistant response performance: known limitation; further optimization is deferred.
 
-Additional test scripts are included in the repository.
+## Limitations
 
-## AI Model, Cost and Performance
-
-- **Model:** Qwen3:8B
-- **Runtime:** Local Ollama
-- **Inference:** Runs on the user's local machine.
-- **API token cost:** No external per-token API charge for local Ollama inference.
-- **Electricity and hardware cost:** Not separately benchmarked.
-- **Response time:** Hardware-dependent; a standardized benchmark has not yet been recorded.
+- The AI Assistant requires a locally running Ollama service.
+- AI response speed depends on the user's hardware and can be slow on CPU-only machines.
+- Technical specification PDF extraction currently requires selectable text; OCR for scanned PDFs is not included.
+- Vendor analysis depends on the accuracy and completeness of uploaded quotation data.
+- Final technical verification and procurement award decisions require human review.
 
 ## Human Review
 
-TenderLens is designed as a decision-support system. Its vendor recommendations are intended to assist procurement professionals, not replace their judgment. Final award decisions remain with the authorized human evaluator.
-
-## Security Notes
-
-- Never commit `.env` files, API keys, passwords, or other secrets.
-- Keep local database files and virtual environments out of version control.
-- Use `.env.example` for documenting required environment variables without exposing secret values.
-
-## Current Scope and Limitations
-
-- The AI assistant depends on a running local Ollama service.
-- AI response time depends on available hardware.
-- Recommendations depend on the quality and completeness of uploaded quotation data.
-- Human verification of specifications, exclusions, and final award decisions remains necessary.
-- Model performance, per-run cost, and response-time benchmarks have not yet been standardized.
-
-## Team
-
-**Project:** TenderLens
-**Institution:** KIIT University
-**Challenge:** Track 03 – Vertical Agents, Bid Leveling
-
----
-
-**TenderLens — Don't Just Compare Bids. Make Smarter Procurement Decisions.**
-## Team
-
-TenderLens is developed by a team of two contributors from **KIIT University**.
-
-| Contributor | GitHub |
-|---|---|
-| Abhinav Goswami | [aizen10x](https://github.com/aizen10x) |
-| Susmita Deb | [sdkcode-05](https://github.com/sdkcode-05) |
-
-**Institution:** KIIT University
+TenderLens is a procurement decision-support platform. Its recommendations assist evaluators but do not replace professional judgment. The final award decision remains with the authorized buyer.

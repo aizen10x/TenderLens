@@ -7,6 +7,7 @@ export async function analyzeBids(
   boqFile: File,
   vendorFiles: File[],
   vendorNames: string[] = [],
+  specificationFile?: File,
 ): Promise<USP1AnalysisResult> {
   const formData = new FormData();
 
@@ -18,6 +19,10 @@ export async function analyzeBids(
 
   if (vendorNames.length > 0) {
     formData.append('vendor_names', vendorNames.join(','));
+  }
+
+  if (specificationFile) {
+    formData.append('specification_file', specificationFile);
   }
 
   const response = await fetch(`${API_BASE_URL}/api/analyze`, {

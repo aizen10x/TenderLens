@@ -344,7 +344,8 @@ export default function UploadPage({ onResult }: UploadPageProps) {
       const result = await analyzeBids(
         boq,
         analysisFiles,
-        vendorNames
+        vendorNames,
+        specification ?? undefined,
       );
 
       setMessage(
@@ -447,21 +448,34 @@ export default function UploadPage({ onResult }: UploadPageProps) {
           2. Technical Specifications
         </h3>
         <p className="mb-3 text-sm text-gray-500">
-          Specification upload is reserved for the upcoming USP2 integration.
-          It is not sent to the current USP1 endpoint.
+          Optional: Upload the project technical specification PDF. Its
+          requirements will be used for USP2 vendor compliance analysis.
+          Only text-based PDFs are supported; scanned/image-only PDFs need OCR
+          and cannot currently be processed.
         </p>
 
         <input
           type="file"
-          accept=".xlsx,.xls,.csv"
+          accept=".pdf,application/pdf"
           disabled={loading}
           onChange={(event) => {
             const file = event.target.files?.[0];
 
-            if (file && validateFile(file)) {
-              setSpecification(file);
-              setMessage('Specification file selected. It is not included in USP1 analysis yet.');
-              setMessageType('info');
+            if (file) {
+              const isPdf = file.name.toLowerCase().endsWith('.pdf');
+              const isWithinLimit = file.size <= 20 * 1024 * 1024;
+
+              if (!isPdf) {
+                setMessage('Please select a PDF technical specification file.');
+                setMessageType('error');
+              } else if (!isWithinLimit) {
+                setMessage('Specification PDF must be 20 MB or smaller.');
+                setMessageType('error');
+              } else {
+                setSpecification(file);
+                setMessage('Technical specification PDF selected. It will be included in USP2 analysis.');
+                setMessageType('success');
+              }
             }
 
             event.target.value = '';
@@ -654,9 +668,10 @@ export default function UploadPage({ onResult }: UploadPageProps) {
       </div>
 
       <p className="text-xs text-gray-500">
-        USP1 analyzes uploaded BOQ and vendor quotations. WhatsApp text is
-        converted into a quotation file before submission. PDF/image OCR
-        and specification analysis are not connected yet.
+        BOQ and vendor quotations are analyzed through USP1. An optional
+        text-based technical specification PDF is sent for USP2 compliance
+        analysis. Scanned PDF/image OCR is not supported yet. WhatsApp text is
+        converted into a quotation file before submission.
       </p>
     </div>
   );
