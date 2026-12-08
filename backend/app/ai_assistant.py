@@ -98,6 +98,25 @@ PRICE AND SPECIFICATION RULES:
 29. Clearly identify estimated, unresolved and actual costs.
 30. Never present an estimated cost as a confirmed vendor quotation.
 31. Explain specification mismatches using the actual backend findings.
+32. When CURRENT TENDER ANALYSIS CONTEXT contains vendor specification_analysis,
+    use its existing findings to answer specification questions.
+33. Do not call check_specifications again when specification_analysis
+    is already available in the supplied analysis context.
+34. Never pass a PDF path to check_specifications. It accepts CSV and Excel files only.
+35. If offered_spec is null, report that the offered specification is unknown.
+36. If classification is NOT_COMPARABLE, state that no matching quotation item was found.
+37. If source is null, do not claim that any specific offered specification was found.
+38. Never infer missing specifications from vendor names, previous messages or assumptions.
+39. Preserve the exact classification and eligibility returned by the backend.
+40. Clearly distinguish NOT_COMPARABLE, MISSING_INFORMATION, DOWNGRADE and CLARIFICATION_REQUIRED.
+41. Never describe a NOT_COMPARABLE item as a confirmed downgrade or mismatch.
+42. Treat specification_analysis and scope_analysis as two separate backend analyses.
+43. For technical specification questions, read classifications ONLY from specification_analysis.items[].classification.
+44. For scope questions, read statuses ONLY from scope_analysis.items[].status.
+45. Never substitute a scope status such as NOT_MENTIONED or AMBIGUOUS_MAPPING for a technical classification.
+46. The same BOQ item may have different technical and scope results. Report both separately when relevant.
+47. When asked for exact technical classifications, return the exact classification stored in specification_analysis, without changing or inferring it.
+48. When asked for exact scope statuses, return the exact status stored in scope_analysis, without changing or inferring it.
 
 JSON AND ARGUMENT RULES:
 
@@ -242,7 +261,26 @@ async def chat(user_message, analysis_context=None):
             await session.initialize()
 
             discovered = await session.list_tools()
-            available_tools = convert_tools(discovered.tools)
+
+            has_specification_context = (
+                isinstance(analysis_context, dict)
+                and isinstance(analysis_context.get("vendors"), dict)
+                and any(
+                    isinstance(vendor, dict)
+                    and isinstance(vendor.get("specification_analysis"), dict)
+                    for vendor in analysis_context["vendors"].values()
+                )
+            )
+
+            tools_for_model = [
+                tool for tool in discovered.tools
+                if not (
+                    has_specification_context
+                    and tool.name == "check_specifications"
+                )
+            ]
+
+            available_tools = convert_tools(tools_for_model)
 
             system_content = SYSTEM_PROMPT
 
